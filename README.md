@@ -29,7 +29,7 @@ make setup               # install WP, WooCommerce, the "Ohayo" product category
 
 ## Plugin (P0)
 
-Admin menu **Ohayo** (capability `manage_woocommerce`): tabs Geral, Textos, Imagens, Links, one form saved through
+Admin menu **Ohayo** (capability `manage_woocommerce`): five tabs in the order the landing shows things (Splash, Faixa e topo, Marca irmã e rodapé, Busca e compartilhamento, Loja e ajustes), a page map above them and a live page sketch next to the Splash, Topo and Busca tabs, one form saved through
 `admin-post.php` (nonce + capability, every field validated, nothing is saved when any field is invalid).
 Settings live in the option `ohayo_cap_settings`; the field list, limits and defaults are in
 `src/Settings/Schema.php` (they follow `ohayo_frontend` `docs/cms/SPEC.md` §4).

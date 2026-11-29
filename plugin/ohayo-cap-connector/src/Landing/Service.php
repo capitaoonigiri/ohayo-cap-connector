@@ -98,7 +98,37 @@ class Service {
 			),
 			'meta'      => $meta,
 			'ticker'    => array_values( (array) $s['ticker'] ),
+			'splash'    => $this->splash( $s ),
 			'hero'      => $hero,
+		);
+	}
+
+	/**
+	 * The splash texts. `tiles` (the five photos) and the legacy `ctaEnter` / `ctaStore` buttons are left out on purpose:
+	 * the landing keeps its static photos, and it no longer renders those two buttons (the poll replaced them).
+	 *
+	 * @param array<string, mixed> $s
+	 * @return array<string, mixed>
+	 */
+	private function splash( array $s ): array {
+		return array(
+			'greeting'   => (string) $s['splash_greeting'],
+			'kicker'     => (string) $s['splash_kicker'],
+			'titleLines' => array( (string) $s['splash_title_1'], (string) $s['splash_title_2'] ),
+			'sub'        => (string) $s['splash_sub'],
+			'bubble'     => (string) $s['splash_bubble'],
+			'poll'       => array(
+				'question' => (string) $s['splash_poll_question'],
+				'yes'      => (string) $s['splash_poll_yes'],
+				'no'       => (string) $s['splash_poll_no'],
+			),
+			'tags'       => array_map(
+				static fn ( array $chip ): array => array(
+					'label' => (string) $chip['label'],
+					'tone'  => (string) $chip['tone'],
+				),
+				array_values( (array) $s['splash_tags'] )
+			),
 		);
 	}
 

@@ -25,6 +25,16 @@ class Branding {
 		return OHAYO_CAP_URL . 'assets/' . $file;
 	}
 
+	/**
+	 * Cache-buster for an asset: the plugin version plus the file's modification time. A fixed version string made
+	 * browsers keep serving an old admin.js after an update (the page sketch and the page map silently did nothing).
+	 */
+	public static function asset_version( string $file ): string {
+		$path  = OHAYO_CAP_DIR . 'assets/' . $file;
+		$mtime = is_readable( $path ) ? filemtime( $path ) : false;
+		return $mtime ? OHAYO_CAP_VERSION . '.' . $mtime : OHAYO_CAP_VERSION;
+	}
+
 	public function register_hooks(): void {
 		add_action( 'admin_head', array( $this, 'print_css' ) );
 	}

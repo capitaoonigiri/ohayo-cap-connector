@@ -80,7 +80,7 @@ $check( 'cache miss after flush', null === $cache->get( 'probe' ) );
 $service->save( $valid );
 $entry   = $landing->get();
 $payload = $entry['payload'];
-$check( 'landing: version and served sections', 'ohayo/v1' === $payload['version'] && array( 'version', 'updatedAt', 'settings', 'meta', 'ticker', 'hero' ) === array_keys( $payload ) );
+$check( 'landing: version and served sections', 'ohayo/v1' === $payload['version'] && array( 'version', 'updatedAt', 'settings', 'meta', 'ticker', 'splash', 'hero' ) === array_keys( $payload ) );
 $check( 'landing: reflects the saved settings', 'Texto do topo.' === $payload['hero']['body'] && 'Drop 03 tá no ar.' === $payload['meta']['description'] && $valid['ticker'] === $payload['ticker'] );
 $check( 'landing: storeUrl falls back to the shop page', wc_get_page_permalink( 'shop' ) === $payload['settings']['storeUrl'] && true === $payload['settings']['playerEnabled'] );
 $check( 'landing: updatedAt is stamped on save', is_string( $payload['updatedAt'] ) && false !== strtotime( $payload['updatedAt'] ) );
@@ -144,6 +144,59 @@ $sent = array();
 $service->save( array_merge( $changed, array( 'hero_body' => 'Com constantes.' ) ) );
 $check( 'revalidate: an unchanged save does not ping', array() === $sent );
 
+// Splash texts (DVB-709): the copy on screen today is the default, and every text is editable.
+$defaults = Schema::defaults();
+$splash0  = $landing->build()['splash'];
+$check( 'splash: defaults are the copy on screen today', 'Bom dia, galera' === $splash0['greeting'] && 'Drop 03 · no ar' === $splash0['kicker'] && array( 'CHAMANDO', 'GALERA...' ) === $splash0['titleLines'] && 'Sozinho é uma letra. Junto é Ohayo.' === $splash0['sub'] && 'Bom dia :|' === $splash0['bubble'] );
+$check( 'splash: default poll is the question on the final frame', array( 'question' => 'Já conhece a Ohayo?', 'yes' => 'Sim', 'no' => 'Não' ) === $splash0['poll'] );
+$check( 'splash: 8 default chips with their tones', 8 === count( $splash0['tags'] ) && array( 'label' => 'Drop 03', 'tone' => 'drop' ) === $splash0['tags'][0] && array( 'label' => 'オハヨ', 'tone' => 'default' ) === $splash0['tags'][4] && array( 'label' => 'Do P ao XGG', 'tone' => 'drop' ) === $splash0['tags'][7] );
+$check( 'splash: tiles and the legacy buttons are not sent (the landing keeps its own)', ! isset( $splash0['tiles'], $splash0['ctaEnter'], $splash0['ctaStore'] ) );
+
+$edit                         = $valid;
+$edit['splash_greeting']      = 'Oi, galera';
+$edit['splash_title_1']       = 'VEM';
+$edit['splash_title_2']       = 'AÍ...';
+$edit['splash_poll_question'] = 'Já viu o drop?';
+$edit['splash_poll_no']       = 'Ainda não';
+$edit['splash_tags']          = "Novo | new\nDrop 04 | DROP\nsem tom";
+$check( 'splash: an edit saves', array() === $service->save( $edit ) );
+$splash1 = $landing->get()['payload']['splash'];
+$check( 'splash: edits reach the payload', 'Oi, galera' === $splash1['greeting'] && array( 'VEM', 'AÍ...' ) === $splash1['titleLines'] && 'Já viu o drop?' === $splash1['poll']['question'] && 'Ainda não' === $splash1['poll']['no'] );
+$check( 'splash: chips parse (tone case-insensitive, missing tone = default)', array( array( 'label' => 'Novo', 'tone' => 'new' ), array( 'label' => 'Drop 04', 'tone' => 'drop' ), array( 'label' => 'sem tom', 'tone' => 'default' ) ) === $splash1['tags'] );
+
+foreach ( array(
+	'unknown tone'     => "Novo | neon\nOutro | drop",
+	'too few chips'    => 'Só um | drop',
+	'too many chips'   => implode( "\n", array_map( static fn ( int $n ): string => "Chip $n | drop", range( 1, 9 ) ) ),
+	'label too long'   => str_repeat( 'x', 25 ) . " | drop\nOutro | drop",
+	'empty label'      => " | drop\nOutro | drop",
+) as $name => $chips ) {
+	$bad = $valid;
+	$bad['splash_tags'] = $chips;
+	$check( "splash: rejects chips ($name)", isset( $service->validate( $bad )['errors']['splash_tags'] ) );
+}
+foreach ( array( 'splash_title_1' => 13, 'splash_greeting' => 25, 'splash_kicker' => 33, 'splash_sub' => 61, 'splash_poll_question' => 33, 'splash_poll_yes' => 17, 'splash_bubble' => 17 ) as $field => $over ) {
+	$bad           = $valid;
+	$bad[ $field ] = str_repeat( 'x', $over );
+	$check( "splash: $field over its limit is rejected", isset( $service->validate( $bad )['errors'][ $field ] ) );
+}
+$bad                    = $valid;
+$bad['splash_poll_yes'] = '';
+$check( 'splash: an empty required text is rejected', isset( $service->validate( $bad )['errors']['splash_poll_yes'] ) );
+
+// Tabs follow the order of the page, and moving a field between tabs never renames it (the ids are the saved keys).
+$ids = array_keys( Schema::fields() );
+$legacy_ids = array( 'category', 'allowed_origin', 'store_url', 'playlist_url', 'instagram_url', 'player_enabled', 'meta_title', 'meta_description', 'ticker', 'hero_kicker', 'hero_title', 'hero_figcaption', 'hero_heading', 'hero_body', 'hero_cta_signup', 'hero_cta_store', 'cap_message_label', 'cap_message_body', 'og_image_id', 'sister_logo_id', 'footer_links' );
+$missing    = array_diff( $legacy_ids, $ids );
+$check( 'schema: every field that existed before still exists (saved settings keep working)' . ( $missing ? ' - missing: ' . implode( ', ', $missing ) : '' ), array() === $missing );
+$check( 'schema: tabs follow the page order', array( 'splash', 'topo', 'rodape', 'busca', 'loja' ) === array_keys( Schema::groups() ) );
+$check( 'schema: every field belongs to a tab', array() === array_diff( array_column( Schema::fields(), 'group' ), array_keys( Schema::groups() ) ) );
+$check( 'schema: the ticker is in the top tab, with the splash noted in its help', 'topo' === Schema::fields()['ticker']['group'] && str_contains( Schema::fields()['ticker']['help'], 'splash' ) );
+$check( 'schema: the page map only points at tabs that exist', array() === array_diff( array_filter( array_column( Schema::page_map(), 'group' ) ), array_keys( Schema::groups() ) ) );
+$check( 'schema: the page map starts at the splash and ends at the footer', 'Splash' === Schema::page_map()[0]['label'] && 'Rodapé' === Schema::page_map()[ count( Schema::page_map() ) - 1 ]['label'] );
+$check( 'schema: fields the landing does not read are flagged', false === Schema::fields()['footer_links']['live'] && false === Schema::fields()['sister_logo_id']['live'] && false === Schema::fields()['category']['live'] && true === Schema::fields()['splash_tags']['live'] && true === Schema::fields()['hero_body']['live'] );
+$check( 'schema: only the footer tab is "em breve"', false === Schema::group_is_live( 'rodape' ) && Schema::group_is_live( 'splash' ) && Schema::group_is_live( 'topo' ) && Schema::group_is_live( 'busca' ) && Schema::group_is_live( 'loja' ) );
+
 // Branding (DVB-690): icon files, and the logo in the plugin row on the Plugins page only.
 $assets = OHAYO_CAP_DIR . 'assets/';
 foreach ( array( 'icon.svg', 'logo-wordmark.svg' ) as $file ) {
@@ -157,6 +210,7 @@ $branding = new \OhayoCap\Admin\Branding();
 $rowCss   = $branding->plugin_row_css();
 $check( 'branding: row CSS targets this plugin only, with the icon as background', str_contains( $rowCss, 'tr[data-plugin="ohayo-cap-connector/ohayo-cap-connector.php"] .plugin-description::before' ) && str_contains( $rowCss, '/assets/icon.svg' ) );
 $check( 'branding: menu CSS keeps the logo at full opacity', str_contains( $branding->menu_css(), '.toplevel_page_ohayo-cap' ) && str_contains( $branding->menu_css(), 'opacity:1' ) );
+$check( 'assets: the version changes with the file, so a browser never keeps an old admin.js', preg_match( '/^' . preg_quote( OHAYO_CAP_VERSION, '/' ) . '\.\d{9,}$/', \OhayoCap\Admin\Branding::asset_version( 'admin.js' ) ) === 1 && \OhayoCap\Admin\Branding::asset_version( 'admin.js' ) !== OHAYO_CAP_VERSION && OHAYO_CAP_VERSION === \OhayoCap\Admin\Branding::asset_version( 'no-such-file.js' ) );
 $check( 'branding: asset URLs point at the plugin assets folder', str_ends_with( \OhayoCap\Admin\Branding::asset_url( 'icon.svg' ), '/assets/icon.svg' ) );
 
 // The row logo is CSS because core runs kses on the description after `all_plugins` (an <img> would be stripped).

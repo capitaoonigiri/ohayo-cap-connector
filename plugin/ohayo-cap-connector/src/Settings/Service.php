@@ -137,6 +137,27 @@ class Service {
 				}
 				return $this->check_items( $items, $def, $label, false ) ?? array( $items );
 
+			case Schema::TYPE_CHIPS:
+				$items = array();
+				foreach ( $this->lines( $this->as_text( $raw ) ) as $line ) {
+					$parts = array_map( 'trim', explode( '|', $line, 2 ) );
+					$text  = sanitize_text_field( $parts[0] );
+					$tone  = strtolower( '' !== ( $parts[1] ?? '' ) ? $parts[1] : 'default' );
+					if ( '' === $text || ! in_array( $tone, Schema::TONES, true ) ) {
+						/* translators: 1: the rejected line, 2: the accepted tones. */
+						return sprintf( __( 'Chip inválido: "%1$s". Use: Texto | tom, com o tom sendo um destes: %2$s.', 'ohayo-cap-connector' ), $line, implode( ', ', Schema::TONES ) );
+					}
+					if ( $max && mb_strlen( $text ) > $max ) {
+						/* translators: 1: field label, 2: character limit. */
+						return sprintf( __( '%1$s: cada chip tem no máximo %2$d caracteres.', 'ohayo-cap-connector' ), $label, $max );
+					}
+					$items[] = array(
+						'label' => $text,
+						'tone'  => $tone,
+					);
+				}
+				return $this->check_items( $items, $def, $label, false ) ?? array( $items );
+
 			case Schema::TYPE_IMAGE:
 				$id = absint( $raw );
 				if ( $id && ! wp_attachment_is_image( $id ) ) {
@@ -191,6 +212,10 @@ class Service {
 		}
 		$lines = array();
 		foreach ( $raw as $item ) {
+			if ( is_array( $item ) && isset( $item['tone'] ) ) {
+				$lines[] = trim( ( $item['label'] ?? '' ) . ' | ' . $item['tone'] ); // A chip.
+				continue;
+			}
 			$lines[] = is_array( $item ) ? trim( ( $item['label'] ?? '' ) . ' | ' . ( $item['href'] ?? '' ) . ( ! empty( $item['store'] ) ? ' | loja' : '' ) ) : (string) $item;
 		}
 		return implode( "\n", $lines );
