@@ -10,8 +10,11 @@ declare(strict_types=1);
 namespace OhayoCap;
 
 use OhayoCap\Admin\SettingsPage;
+use OhayoCap\Api\Router;
 use OhayoCap\Core\Cache;
 use OhayoCap\Core\Logger;
+use OhayoCap\Landing\Revalidate;
+use OhayoCap\Landing\Service as LandingService;
 use OhayoCap\Settings\Repository;
 use OhayoCap\Settings\Service;
 
@@ -35,7 +38,12 @@ final class Plugin {
 		$repository = new Repository();
 		$service    = new Service( $repository, $logger );
 
+		$landing = new LandingService( $repository, $cache );
+
 		$cache->register_hooks();
+		$landing->register_hooks();
+		( new Revalidate( $logger ) )->register_hooks();
+		( new Router( $landing, $repository ) )->register_hooks();
 		( new SettingsPage( $service, $repository ) )->register_hooks();
 	}
 

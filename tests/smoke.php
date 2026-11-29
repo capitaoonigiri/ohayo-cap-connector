@@ -6,6 +6,7 @@
 
 use OhayoCap\Core\Cache;
 use OhayoCap\Core\Logger;
+use OhayoCap\Landing\Service as LandingService;
 use OhayoCap\Settings\Repository;
 use OhayoCap\Settings\Schema;
 use OhayoCap\Settings\Service;
@@ -19,11 +20,14 @@ $check = static function ( string $name, bool $ok ) use ( &$fail ): void {
 };
 
 $stored  = get_option( Repository::OPTION, null );
+$stamped = get_option( LandingService::UPDATED_OPTION, null );
 $logger  = new Logger();
 $cache   = new Cache( $logger );
 $repo    = new Repository();
 $service = new Service( $repo, $logger );
+$landing = new LandingService( $repo, $cache );
 $cache->register_hooks();
+$landing->register_hooks();
 
 $valid = Schema::defaults();
 $valid['meta_description'] = 'Drop 03 tá no ar.';
@@ -72,10 +76,83 @@ $check( 'cache hit', array( 'a' => 1 ) === $cache->get( 'probe' ) );
 $cache->flush();
 $check( 'cache miss after flush', null === $cache->get( 'probe' ) );
 
+// P1: the `ohayo/v1` landing payload (DVB-510).
+$service->save( $valid );
+$entry   = $landing->get();
+$payload = $entry['payload'];
+$check( 'landing: version and served sections', 'ohayo/v1' === $payload['version'] && array( 'version', 'updatedAt', 'settings', 'meta', 'ticker', 'hero' ) === array_keys( $payload ) );
+$check( 'landing: reflects the saved settings', 'Texto do topo.' === $payload['hero']['body'] && 'Drop 03 tá no ar.' === $payload['meta']['description'] && $valid['ticker'] === $payload['ticker'] );
+$check( 'landing: storeUrl falls back to the shop page', wc_get_page_permalink( 'shop' ) === $payload['settings']['storeUrl'] && true === $payload['settings']['playerEnabled'] );
+$check( 'landing: updatedAt is stamped on save', is_string( $payload['updatedAt'] ) && false !== strtotime( $payload['updatedAt'] ) );
+$check( 'landing: no ogImage without an image', ! isset( $payload['meta']['ogImage'] ) );
+$check( 'landing: etag is stable until the next save', $entry['etag'] === $landing->get()['etag'] );
+
+$changed              = $valid;
+$changed['hero_body'] = 'Outro texto.';
+$service->save( $changed );
+$after = $landing->get();
+$check( 'landing: rebuilt after a save, new etag', 'Outro texto.' === $after['payload']['hero']['body'] && $entry['etag'] !== $after['etag'] );
+
+$noCap                     = $changed;
+$noCap['cap_message_body'] = '';
+$service->save( $noCap );
+$check( 'landing: capMessage is left out when half empty', ! isset( $landing->get()['payload']['hero']['capMessage'] ) );
+
+$attachments = get_posts( array( 'post_type' => 'attachment', 'numberposts' => 1, 'fields' => 'ids' ) );
+if ( $attachments ) {
+	$withImage                = $changed;
+	$withImage['og_image_id'] = (string) $attachments[0];
+	$service->save( $withImage );
+	$og = $landing->get()['payload']['meta']['ogImage'] ?? null;
+	$check( 'landing: ogImage from the media library', is_array( $og ) && str_starts_with( $og['src'], 'http' ) && $og['width'] > 0 && $og['height'] > 0 && array( 'src', 'alt', 'width', 'height' ) === array_keys( $og ) );
+}
+
+// REST: public GET, cache headers, conditional request.
+rest_get_server();
+$response = rest_do_request( new WP_REST_Request( 'GET', '/ohayo/v1/landing' ) );
+$headers  = $response->get_headers();
+$check( 'rest: GET /ohayo/v1/landing answers 200 without authentication', 200 === $response->get_status() && 'ohayo/v1' === $response->get_data()['version'] );
+$check( 'rest: Cache-Control and ETag', str_contains( $headers['Cache-Control'] ?? '', 'max-age=60' ) && str_starts_with( $headers['ETag'] ?? '', '"' ) );
+$conditional = new WP_REST_Request( 'GET', '/ohayo/v1/landing' );
+$conditional->set_header( 'If-None-Match', $headers['ETag'] );
+$check( 'rest: 304 on a matching If-None-Match', 304 === rest_do_request( $conditional )->get_status() );
+$check( 'rest: no write methods', 404 === rest_do_request( new WP_REST_Request( 'POST', '/ohayo/v1/landing' ) )->get_status() || 405 === rest_do_request( new WP_REST_Request( 'POST', '/ohayo/v1/landing' ) )->get_status() );
+
+// Revalidate ping: off without the constants, a non-blocking POST with the secret header when they are set.
+$sent = array();
+add_filter(
+	'pre_http_request',
+	static function ( $pre, array $args, string $url ) use ( &$sent ) {
+		$sent[] = array( 'url' => $url, 'args' => $args );
+		return array( 'headers' => array(), 'body' => '', 'response' => array( 'code' => 200, 'message' => 'OK' ), 'cookies' => array(), 'filename' => null );
+	},
+	10,
+	3
+);
+$ping = static fn ( string $body ) => $service->save( array_merge( $changed, array( 'hero_body' => $body ) ) );
+if ( ! defined( 'OHAYO_NEXT_URL' ) ) {
+	$ping( 'Sem constantes.' );
+	$check( 'revalidate: no ping without the constants', array() === $sent );
+	define( 'OHAYO_NEXT_URL', 'https://landing.test/' );
+	define( 'OHAYO_REVALIDATE_SECRET', 'smoke-secret-smoke-secret-smoke-secret' );
+}
+$sent = array();
+$ping( 'Com constantes.' );
+$check( 'revalidate: POST /api/revalidate with the landing tag', 1 === count( $sent ) && 'https://landing.test/api/revalidate' === $sent[0]['url'] && 'POST' === $sent[0]['args']['method'] && false === $sent[0]['args']['blocking'] );
+$check( 'revalidate: secret header and body', 'smoke-secret-smoke-secret-smoke-secret' === ( $sent[0]['args']['headers']['x-ohayo-secret'] ?? '' ) && array( 'tags' => array( 'landing' ) ) === json_decode( $sent[0]['args']['body'], true ) );
+$sent = array();
+$service->save( array_merge( $changed, array( 'hero_body' => 'Com constantes.' ) ) );
+$check( 'revalidate: an unchanged save does not ping', array() === $sent );
+
 if ( null === $stored ) {
 	delete_option( Repository::OPTION );
 } else {
 	update_option( Repository::OPTION, $stored, false );
+}
+if ( null === $stamped ) {
+	delete_option( LandingService::UPDATED_OPTION );
+} else {
+	update_option( LandingService::UPDATED_OPTION, $stamped, false );
 }
 
 echo $fail ? "\n$fail failed\n" : "\nall passed\n";
