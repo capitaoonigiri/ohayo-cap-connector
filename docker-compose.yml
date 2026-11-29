@@ -27,6 +27,7 @@ services:
       - wp_html:/var/www/html
       # The plugin under development lives in this repo and is mounted live into WordPress.
       - ./plugin/ohayo-cap-connector:/var/www/html/wp-content/plugins/ohayo-cap-connector
+      - ./tests:/tests:ro
 
   # One-off job: `docker compose run --rm setup` (or `make setup`). Idempotent.
   setup:
