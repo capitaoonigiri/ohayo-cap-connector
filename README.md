@@ -27,6 +27,22 @@ make setup               # install WP, WooCommerce, the "Ohayo" product category
 - `make seed` adds 12 mock WooCommerce products (7 in the `ohayo` category, 5 in `capitao-onigiri`; one out of stock, some on sale). Safe to re-run: existing SKUs are skipped.
 - `make wp ARGS="plugin list"` runs WP-CLI, `make shell` opens a shell, `make reset` wipes the data volumes.
 
+## Build (release zip)
+
+```bash
+make build           # dist/ohayo-cap-connector-<version>.zip and its .sha256
+make verify-build    # checks the zip itself (needs make up)
+```
+
+The version comes from the plugin header and must equal the `OHAYO_CAP_VERSION` constant (the build stops otherwise). The zip has
+one top-level folder, `ohayo-cap-connector/`, which is what WordPress expects, and only the contents of
+`plugin/ohayo-cap-connector/`: no tests, docker files or docs. It is reproducible: the same code gives the same zip and the same
+checksum, so the checksum identifies a version. `make verify-build` unpacks the archive inside the WordPress container, lints
+every PHP file with PHP 8.2.36 (the minimum the plugin supports) and reads the header the way WordPress does.
+
+To release: bump `Version:` and `OHAYO_CAP_VERSION` together, `make test test-api build verify-build`, then install the zip in
+the CAP site (Plugins > Add New > Upload). Tags and GitHub releases are made by hand.
+
 ## Plugin (P0)
 
 Admin menu **Ohayo** (capability `manage_woocommerce`): five tabs in the order the landing shows things (Splash, Faixa e topo, Marca irmã e rodapé, Busca e compartilhamento, Loja e ajustes), a page map above them and a live page sketch next to the Splash, Topo and Busca tabs, one form saved through
