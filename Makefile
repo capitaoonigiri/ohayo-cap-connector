@@ -1,4 +1,4 @@
-.PHONY: test up setup seed down reset logs shell wp
+.PHONY: test test-api up setup seed down reset logs shell wp
 up:        ## build and start db + wordpress
 	docker compose up -d --build
 setup:     ## install WordPress, WooCommerce and the Ohayo category (idempotent)
@@ -17,3 +17,5 @@ wp:        ## usage: make wp ARGS="plugin list"
 	docker compose exec wordpress wp --allow-root $(ARGS)
 test:      ## run the plugin smoke tests inside the container
 	docker compose exec -T wordpress wp --allow-root eval-file /tests/smoke.php
+test-api:  ## HTTP checks for CORS, caching and read-only behaviour (needs make up + setup)
+	tests/api.sh

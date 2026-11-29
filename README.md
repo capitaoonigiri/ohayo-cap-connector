@@ -2,7 +2,7 @@
 
 WordPress plugin for the CAP site. The CAP team edits the Ohayo landing content (texts, images, links, the Ohayo
 product category and the allowed origin) in the WordPress admin, and the plugin serves it to the Ohayo landing
-(Next.js, `ohayo_frontend`) through `GET /wp-json/ohayo/v1/content`, with cache and CORS for the allowed origin.
+(Next.js, `ohayo_frontend`) through `GET /wp-json/ohayo/v1/landing`, with cache and CORS for the allowed origin (contract: `docs/CONTRACT.md`).
 
 Flow and slices: Linear project "Ohayo" (DVB-509 scaffold/core/settings, DVB-510 REST API + contract).
 
@@ -40,6 +40,8 @@ Settings live in the option `ohayo_cap_settings`; the field list, limits and def
 | core | `Core\Logger` (WooCommerce logs, source `ohayo-cap-connector`), `Core\Cache` (transients under a version counter, flushed when the option changes) |
 | settings | `Settings\Schema`, `Settings\Repository`, `Settings\Service` |
 | admin | `Admin\SettingsPage` |
+| api | `Api\Router` (`GET /ohayo/v1/landing`, ETag, CORS for the allowed origins), `Landing\Service` (assembles the payload), `Landing\Revalidate` (optional ping to the landing) |
 
 `make setup` seeds `OHAYO_ALLOWED_ORIGINS` (the local landing, `http://localhost:3000` and `:3007`) into the allowed
-origins. `make test` runs the smoke tests in `tests/smoke.php`. The REST API (`/wp-json/ohayo/v1/…`) is DVB-510.
+origins. `make test` runs the smoke tests in `tests/smoke.php`; `make test-api` runs the HTTP checks in `tests/api.sh` (CORS, cache
+headers, 304). The REST API is `GET /wp-json/ohayo/v1/landing` (DVB-510), documented in `docs/CONTRACT.md`.
