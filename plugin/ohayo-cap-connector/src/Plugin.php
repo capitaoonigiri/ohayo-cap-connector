@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OhayoCap;
 
+use OhayoCap\Admin\Branding;
 use OhayoCap\Admin\SettingsPage;
 use OhayoCap\Api\Router;
 use OhayoCap\Core\Cache;
@@ -27,6 +28,9 @@ final class Plugin {
 
 	public static function boot(): void {
 		load_plugin_textdomain( 'ohayo-cap-connector', false, dirname( plugin_basename( OHAYO_CAP_FILE ) ) . '/languages' );
+
+		// Before the WooCommerce guard: the plugin row keeps its logo even while the notice asks for WooCommerce.
+		( new Branding() )->register_hooks();
 
 		if ( ! class_exists( 'WooCommerce' ) ) {
 			add_action( 'admin_notices', array( self::class, 'woocommerce_missing_notice' ) );
