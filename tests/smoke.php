@@ -49,6 +49,17 @@ foreach ( array( 'meta_title', 'allowed_origin', 'store_url', 'playlist_url', 't
 	$check( "rejects bad $field", isset( $errors[ $field ] ) );
 }
 
+// DVB-509 QA: the origin host itself must be syntactically valid, not just present.
+foreach ( array( 'https://bad host.example', 'https://qa.example\\other', 'https://*.example.com', 'https://-bad.example', 'ftp://ohayo.com.br', 'https://ohayo.com.br:80/x' ) as $origin ) {
+	$probe                   = $valid;
+	$probe['allowed_origin'] = $origin;
+	$check( "rejects origin $origin", isset( $service->validate( $probe )['errors']['allowed_origin'] ) );
+}
+$probe                   = $valid;
+$probe['allowed_origin'] = "http://localhost:3007\nhttp://127.0.0.1:3000\nhttps://xn--e1afmkfd.xn--p1ai\nhttp://[::1]:8080\nhttps://Loja.Ohayo.com.br/";
+$probe_result            = $service->validate( $probe );
+$check( 'accepts localhost, IPv4, punycode, IPv6 and lower-cases', array() === $probe_result['errors'] && array( 'http://localhost:3007', 'http://127.0.0.1:3000', 'https://xn--e1afmkfd.xn--p1ai', 'http://[::1]:8080', 'https://loja.ohayo.com.br' ) === $probe_result['values']['allowed_origin'] );
+
 update_option( Repository::OPTION, array( 'meta_title' => 'old' ), false );
 $version = $cache->version();
 $check( 'invalid save returns errors and keeps the old option', array() !== $service->save( $bad ) && 'old' === $repo->get( 'meta_title' ) && $version === $cache->version() );
