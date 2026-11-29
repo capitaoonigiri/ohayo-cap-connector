@@ -218,6 +218,21 @@ class Service {
 		if ( isset( $parts['path'] ) || isset( $parts['query'] ) || isset( $parts['fragment'] ) || isset( $parts['user'] ) ) {
 			return null;
 		}
+		if ( ! $this->is_valid_host( $parts['host'] ) ) {
+			return null;
+		}
 		return $parts['scheme'] . '://' . $parts['host'] . ( isset( $parts['port'] ) ? ':' . $parts['port'] : '' );
+	}
+
+	/**
+	 * wp_parse_url() only splits the string, so "bad host.example", "qa.example\other" and "*.example.com" all come
+	 * back as a host (DVB-509 QA). A host is valid when it is an RFC 952/1123 hostname (this covers localhost, IPv4
+	 * and punycode names) or an IPv6 literal in brackets. Wildcards are not part of the contract.
+	 */
+	private function is_valid_host( string $host ): bool {
+		if ( str_starts_with( $host, '[' ) && str_ends_with( $host, ']' ) ) {
+			return false !== filter_var( substr( $host, 1, -1 ), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 );
+		}
+		return false !== filter_var( $host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME );
 	}
 }
