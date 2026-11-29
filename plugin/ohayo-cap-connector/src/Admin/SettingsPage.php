@@ -42,7 +42,7 @@ class SettingsPage {
 			Plugin::CAPABILITY,
 			self::SLUG,
 			array( $this, 'render' ),
-			'dashicons-megaphone',
+			Branding::asset_url( Branding::MENU_ICON ),
 			56
 		);
 	}
@@ -105,7 +105,10 @@ class SettingsPage {
 		}
 		?>
 		<div class="wrap ohayo-cap">
-			<h1><?php esc_html_e( 'Ohayo · conteúdo da landing', 'ohayo-cap-connector' ); ?></h1>
+			<h1 class="ohayo-cap__title">
+				<img class="ohayo-cap__logo" src="<?php echo esc_url( Branding::asset_url( Branding::WORDMARK ) ); ?>" alt="Ohayo" height="34" />
+				<span><?php esc_html_e( 'conteúdo da landing', 'ohayo-cap-connector' ); ?></span>
+			</h1>
 
 			<?php if ( 'saved' === $status ) : ?>
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Salvo. A landing já puxa o conteúdo novo.', 'ohayo-cap-connector' ); ?></p></div>

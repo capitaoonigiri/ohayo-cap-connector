@@ -5,3 +5,5 @@
 .ohayo-cap__errors{list-style:disc;margin:0 0 8px 20px}
 .ohayo-cap__image img{display:block;max-width:240px;height:auto;margin-bottom:8px;border:1px solid #c3c4c7}
 .ohayo-cap__image img[hidden]{display:none}
+.ohayo-cap__title{display:flex;align-items:center;gap:14px}
+.ohayo-cap__logo{display:block;height:34px;width:auto}

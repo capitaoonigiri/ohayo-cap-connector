@@ -144,6 +144,25 @@ $sent = array();
 $service->save( array_merge( $changed, array( 'hero_body' => 'Com constantes.' ) ) );
 $check( 'revalidate: an unchanged save does not ping', array() === $sent );
 
+// Branding (DVB-690): icon files, and the logo in the plugin row on the Plugins page only.
+$assets = OHAYO_CAP_DIR . 'assets/';
+foreach ( array( 'icon.svg', 'logo-wordmark.svg' ) as $file ) {
+	$check( "branding: $file is a non-empty SVG", is_readable( $assets . $file ) && str_contains( (string) file_get_contents( $assets . $file ), '<svg' ) );
+}
+foreach ( array( 128, 256 ) as $size ) {
+	$info = @getimagesize( $assets . "icon-{$size}x{$size}.png" );
+	$check( "branding: icon-{$size}x{$size}.png is a {$size}px PNG", is_array( $info ) && $size === $info[0] && $size === $info[1] && 'image/png' === $info['mime'] );
+}
+$branding = new \OhayoCap\Admin\Branding();
+$rowCss   = $branding->plugin_row_css();
+$check( 'branding: row CSS targets this plugin only, with the icon as background', str_contains( $rowCss, 'tr[data-plugin="ohayo-cap-connector/ohayo-cap-connector.php"] .plugin-description::before' ) && str_contains( $rowCss, '/assets/icon.svg' ) );
+$check( 'branding: menu CSS keeps the logo at full opacity', str_contains( $branding->menu_css(), '.toplevel_page_ohayo-cap' ) && str_contains( $branding->menu_css(), 'opacity:1' ) );
+$check( 'branding: asset URLs point at the plugin assets folder', str_ends_with( \OhayoCap\Admin\Branding::asset_url( 'icon.svg' ), '/assets/icon.svg' ) );
+
+// The row logo is CSS because core runs kses on the description after `all_plugins` (an <img> would be stripped).
+$stripped = wp_kses( '<img src="x" /> Description.', array( 'a' => array(), 'code' => array(), 'em' => array(), 'strong' => array() ) );
+$check( 'branding: kses strips an <img> from the description (why the row logo is CSS)', ! str_contains( $stripped, '<img' ) );
+
 if ( null === $stored ) {
 	delete_option( Repository::OPTION );
 } else {
