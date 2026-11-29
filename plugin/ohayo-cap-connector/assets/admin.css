@@ -1,0 +1,7 @@
+.ohayo-cap .ohayo-cap__panel[hidden]{display:none}
+.ohayo-cap__limit{margin-left:8px;color:#646970;font-size:12px}
+.ohayo-cap__invalid th,.ohayo-cap__invalid td{background:#fcf0f1}
+.ohayo-cap__error{color:#b32d2e;font-weight:600;margin:6px 0 0}
+.ohayo-cap__errors{list-style:disc;margin:0 0 8px 20px}
+.ohayo-cap__image img{display:block;max-width:240px;height:auto;margin-bottom:8px;border:1px solid #c3c4c7}
+.ohayo-cap__image img[hidden]{display:none}

@@ -24,4 +24,22 @@ make setup               # install WP, WooCommerce, the "Ohayo" product category
 - Site: http://localhost:8085 — admin: http://localhost:8085/wp-admin (`admin` / `admin`, local only)
 - The plugin source is `plugin/ohayo-cap-connector/`, mounted live into `wp-content/plugins/`. Once
   `ohayo-cap-connector.php` exists, `make setup` activates it.
+- `make seed` adds 12 mock WooCommerce products (7 in the `ohayo` category, 5 in `capitao-onigiri`; one out of stock, some on sale). Safe to re-run: existing SKUs are skipped.
 - `make wp ARGS="plugin list"` runs WP-CLI, `make shell` opens a shell, `make reset` wipes the data volumes.
+
+## Plugin (P0)
+
+Admin menu **Ohayo** (capability `manage_woocommerce`): tabs Geral, Textos, Imagens, Links, one form saved through
+`admin-post.php` (nonce + capability, every field validated, nothing is saved when any field is invalid).
+Settings live in the option `ohayo_cap_settings`; the field list, limits and defaults are in
+`src/Settings/Schema.php` (they follow `ohayo_frontend` `docs/cms/SPEC.md` §4).
+
+| Layer | Class |
+| --- | --- |
+| bootstrap | `Plugin` |
+| core | `Core\Logger` (WooCommerce logs, source `ohayo-cap-connector`), `Core\Cache` (transients under a version counter, flushed when the option changes) |
+| settings | `Settings\Schema`, `Settings\Repository`, `Settings\Service` |
+| admin | `Admin\SettingsPage` |
+
+`make setup` seeds `OHAYO_ALLOWED_ORIGINS` (the local landing, `http://localhost:3000` and `:3007`) into the allowed
+origins. `make test` runs the smoke tests in `tests/smoke.php`. The REST API (`/wp-json/ohayo/v1/…`) is DVB-510.

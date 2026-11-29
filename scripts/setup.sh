@@ -67,6 +67,18 @@ else
   echo "==> ohayo-cap-connector not scaffolded yet (plugin/ohayo-cap-connector/ohayo-cap-connector.php): skipping"
 fi
 
+# Local landing origins (next dev) so the API accepts them; keeps whatever else is already saved.
+if [ -n "${OHAYO_ALLOWED_ORIGINS:-}" ] && $WP plugin is-active ohayo-cap-connector >/dev/null 2>&1; then
+  echo "==> Allowing origins: ${OHAYO_ALLOWED_ORIGINS}"
+  $WP eval '
+    $repo = new OhayoCap\Settings\Repository();
+    $all  = $repo->all();
+    $all["allowed_origin"] = array_values( array_filter( array_map( "trim", explode( ",", getenv( "OHAYO_ALLOWED_ORIGINS" ) ) ) ) );
+    $repo->save( $all );
+    ( new OhayoCap\Core\Cache( new OhayoCap\Core\Logger() ) )->flush();
+  '
+fi
+
 chown -R www-data:www-data /var/www/html
 echo
 echo "Ready: ${WP_URL}   admin: ${WP_URL}/wp-admin   (user ${WP_ADMIN_USER})"
