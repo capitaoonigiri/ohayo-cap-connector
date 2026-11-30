@@ -33,12 +33,18 @@ STAGE="$OUT/.stage"
 ZIP="$OUT/$NAME-$VERSION.zip"
 rm -rf "$STAGE" "$ZIP"
 mkdir -p "$STAGE"
-# -p keeps the files' modification times and the list is sorted, so building the same code twice gives the same zip
-# (and the same checksum), which is what lets the checksum identify a version.
-cp -Rp "$SRC" "$STAGE/$NAME"
+cp -R "$SRC" "$STAGE/$NAME"
 find "$STAGE" \( -name '.DS_Store' -o -name '*.log' -o -name '*.orig' -o -name '*.bak' \) -delete
+
+# The same code must give the same zip, on any machine and after any checkout (git sets the files' times to the moment of
+# the checkout), or the checksum cannot identify a version. So every file gets the time of the last commit that touched
+# the plugin, in UTC (zip stores local time, so the zip step runs in UTC too), and the list is sorted.
+EPOCH="$(git -C "$ROOT" log -1 --format=%ct -- "plugin/$NAME" 2>/dev/null || true)"
+[ -n "$EPOCH" ] || EPOCH="$(date +%s)"
+STAMP="$(TZ=UTC date -r "$EPOCH" +%Y%m%d%H%M.%S 2>/dev/null || TZ=UTC date -d "@$EPOCH" +%Y%m%d%H%M.%S)"
+find "$STAGE" -exec env TZ=UTC touch -t "$STAMP" {} +
 # -X: no extra file attributes (uid, mac timestamps), so the archive does not carry machine details.
-(cd "$STAGE" && find "$NAME" -type f | LC_ALL=C sort | zip -X -q "$ZIP" -@)
+(cd "$STAGE" && find "$NAME" -type f | LC_ALL=C sort | TZ=UTC zip -X -q "$ZIP" -@)
 rm -rf "$STAGE"
 
 SUM="$(shasum -a 256 "$ZIP" | cut -d' ' -f1)"

@@ -71,10 +71,12 @@ fi
 if [ -n "${OHAYO_ALLOWED_ORIGINS:-}" ] && $WP plugin is-active ohayo-cap-connector >/dev/null 2>&1; then
   echo "==> Allowing origins: ${OHAYO_ALLOWED_ORIGINS}"
   $WP eval '
-    $repo = new OhayoCap\Settings\Repository();
-    $all  = $repo->all();
-    $all["allowed_origin"] = array_values( array_filter( array_map( "trim", explode( ",", getenv( "OHAYO_ALLOWED_ORIGINS" ) ) ) ) );
-    $repo->save( $all );
+    // Only the origins, on top of what is really saved: Repository::all() would also write every default into the
+    // database, and a fresh install writes nothing (a plugin update could then no longer improve a default).
+    $saved = get_option( OhayoCap\Settings\Repository::OPTION, array() );
+    $saved = is_array( $saved ) ? $saved : array();
+    $saved["allowed_origin"] = array_values( array_filter( array_map( "trim", explode( ",", getenv( "OHAYO_ALLOWED_ORIGINS" ) ) ) ) );
+    update_option( OhayoCap\Settings\Repository::OPTION, $saved, false );
     ( new OhayoCap\Core\Cache( new OhayoCap\Core\Logger() ) )->flush();
   '
 fi
