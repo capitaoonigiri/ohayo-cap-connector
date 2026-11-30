@@ -23,6 +23,12 @@ check "no dev files (tests, docker, docs, dotfiles, .DS_Store)" "! printf '%s\n'
 check "checksum file matches the zip" "(cd '$ROOT/dist' && shasum -a 256 -c '$NAME-$VERSION.zip.sha256' >/dev/null 2>&1)"
 check "the zip is the same code as the working tree" "diff -rq <(cd '$ROOT/plugin/$NAME' && find . -type f ! -name .DS_Store | sort | xargs shasum -a 256) <(TMP=\$(mktemp -d) && unzip -q '$ZIP' -d \$TMP && cd \$TMP/$NAME && find . -type f | sort | xargs shasum -a 256) >/dev/null"
 
+# The checksum must identify a version: same code, new file times (a fresh checkout) and another time zone, same zip.
+BEFORE="$(shasum -a 256 "$ZIP" | cut -d' ' -f1)"
+find "$ROOT/plugin/$NAME" -type f -exec touch {} +
+TZ=America/Sao_Paulo "$ROOT/scripts/build.sh" >/dev/null
+check "reproducible: new file times and another time zone give the same checksum" "[ \"\$(shasum -a 256 '$ZIP' | cut -d' ' -f1)\" = '$BEFORE' ]"
+
 # In the container: unpack the ARCHIVE, lint every file with PHP 8.2 and read the header with WordPress itself.
 CID="$(cd "$ROOT" && docker compose ps -q wordpress)"
 [ -n "$CID" ] || { echo "verify-build: the wordpress container is not running (make up)" >&2; exit 1; }
