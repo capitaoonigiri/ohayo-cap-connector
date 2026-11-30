@@ -1,8 +1,8 @@
 # `ohayo/v1`: landing content contract
 
-The plugin serves the content of the Ohayo landing (Next.js, `ohayo_frontend`) as JSON. The frontend validates each
-section on its own and uses its static copy for any section that is missing or invalid, so serving a section later is
-an additive change.
+The plugin serves the content of the Ohayo landing (Next.js, `ohayo_frontend`) as JSON: **every section of the page**. The
+frontend validates each section on its own and uses its static copy for any section that is missing or invalid, so a
+change to one section never takes the page down.
 
 Frontend side of this contract: `ohayo_frontend` `docs/cms/SPEC.md` and `src/cms/landing/schemas.ts`.
 
@@ -35,6 +35,10 @@ bumps the counter, so the next request rebuilds it. `updatedAt` is stamped on ev
 
 ## Payload
 
+Sixteen keys: `version`, `updatedAt`, `settings`, `meta`, `ticker`, `splash`, `hero`, `drop`, `protagonista`, `trilha`,
+`galera`, `event`, `signup`, `sisterBrand`, `footer`, `storeNotice`. The shape of each is the frontend's
+`docs/cms/SPEC.md` §4. With a fresh install the landing reports `x-ohayo-content-source: cms` and no issue.
+
 ```json
 {
   "version": "ohayo/v1",
@@ -42,59 +46,71 @@ bumps the counter, so the next request rebuilds it. `updatedAt` is stamped on ev
   "settings": { "storeUrl": "…", "playlistUrl": "", "playerEnabled": true, "instagramUrl": "" },
   "meta": { "title": "…", "description": "…", "ogImage": { "src": "…", "alt": "", "width": 1024, "height": 538 } },
   "ticker": ["…", "…"],
-  "splash": {
-    "greeting": "…", "kicker": "…", "titleLines": ["…", "…"], "sub": "…", "bubble": "…",
-    "poll": { "question": "…", "yes": "…", "no": "…" },
-    "tags": [ { "label": "…", "tone": "drop" } ]
-  },
-  "hero": {
-    "kicker": "…", "title": "…", "figcaption": "…", "heading": "…", "body": "…",
-    "ctaSignup": "…", "ctaStore": "…",
-    "capMessage": { "label": "…", "body": "…" }
-  }
+  "splash": { "greeting": "…", "kicker": "…", "titleLines": ["…", "…"], "sub": "…", "bubble": "…",
+              "poll": { "question": "…", "yes": "…", "no": "…" },
+              "tags": [ { "label": "…", "tone": "drop" } ], "tiles": [ { "src": "…", "alt": "", "width": 300, "height": 400 } ] },
+  "hero": { "kicker": "…", "title": "…", "figcaption": "…", "heading": "…", "body": "…", "ctaSignup": "…", "ctaStore": "…",
+            "capMessage": { "label": "…", "body": "…" } },
+  "drop": { "id": 3, "slug": "metal-katana", "number": "03", "name": "…", "heading": "…", "description": "…", "footNote": "…",
+            "ctaLabel": "…", "url": "…", "products": [ { "id": 1, "name": "…", "price": { "amount": "129.90", "currency": "BRL", "formatted": "R$ 129,90" }, "…": "…" } ] },
+  "protagonista": { "title": "…", "lead": "…", "frames": [ { "element": "water", "image": { "…": "…" }, "caption": "…" } ] },
+  "trilha": { "title": "…", "heading": "…", "body": "…", "sideLabel": "…", "tracks": [ { "title": "…", "artist": "…", "durationSec": 201, "spotifyUrl": "" } ] },
+  "galera": { "title": "…", "lead": "…", "snaps": [ { "image": { "…": "…" }, "caption": "…" } ], "hashtag": "#ohayo", "ugcText": "…" },
+  "event": { "title": "…", "label": "…", "tag": "…", "startsAt": "2026-12-04T20:00:00-03:00", "venue": "…", "address": "…", "mapUrl": "", "lineup": "…", "entry": "…", "body": "…", "shareTitle": "…", "shareText": "…" },
+  "signup": { "title": "…", "heading": "…", "body": "…", "fieldLabel": "…", "placeholder": "…", "submitLabel": "…", "privacyNote": "…", "successHeading": "…", "successBody": "…" },
+  "sisterBrand": { "eyebrow": "…", "logo": { "…": "…" }, "title": "…", "paragraphs": ["…"], "note": "…", "cta": { "label": "…", "href": "…", "store": true }, "images": [] },
+  "footer": { "sign": "…", "links": [ { "label": "…", "href": "…", "store": false } ], "tagline": "…" },
+  "storeNotice": { "kicker": "…", "title": "…", "items": ["…"], "confirm": "…", "cancel": "…", "closeLabel": "…" }
 }
 ```
 
-| Field | Source (Settings tab) | Notes |
+All text is plain: no HTML, line breaks are `\n`. Copy is pt-BR. Limits are in `src/Settings/Schema.php` and follow SPEC §4.
+
+## Defaults: a fresh install is the site as it is today
+
+Every text and image the landing shows today is inside the plugin and is what the payload serves until an editor changes
+it. **Nothing is written to the database on install.** A field nobody has changed serves its default, so a plugin update can
+improve a default nobody has touched. A field the editor saved wins; a **required** field saved empty serves its default
+again (the landing needs a value there, and an older version saved some lists empty).
+
+- **Texts:** next to their field in `Schema::fields()`, verbatim from the landing (typos included, e.g. "Cap Oniguiri": the
+  client decides if they change).
+- **Images:** `assets/defaults/` (the photos of `ohayo_frontend` `public/`, about 2.3 MB) and `Settings\Defaults::images()`,
+  which gives each place its file and its own alt text (the same photo is described differently on a product card and in
+  Modo protagonista). An image chosen in the media library replaces it; a deleted one falls back to it, never a broken image.
+  The hero crew photo is not editable (the face animation is drawn over it).
+- **Drop cards:** the published products of the configured WooCommerce category (stars first, not hidden from the catalog,
+  shop order, at most 8: price from `get_price()`, sizes from the `pa_tamanho` attribute, badge "Oferta" on sale, sold-out flag).
+  While the category has no products the Drop shows the **eight example cards** of the landing (`R$ [preço]`).
+- **Placeholders the landing already understands:** an empty price `amount`, `event.startsAt: null` (the poster keeps
+  `SEXTA 20H [dd/mm]`) and `tracks[].durationSec: null` (`[0:00]`). They need `ohayo_frontend` DVB-714.
+- **Not sent:** the legacy `splash.ctaEnter` / `ctaStore` (the landing no longer renders them; the poll replaced them).
+
+| Section | Tab | Editable here |
 |---|---|---|
-| `version` | constant | `ohayo/v1`. A breaking change means `ohayo/v2`, never a rename inside v1 |
-| `updatedAt` | stamped on save | ISO 8601 with offset, or `null` before the first save |
-| `settings.storeUrl` | 5 · Loja e ajustes | empty setting → the WooCommerce shop page |
-| `settings.playlistUrl`, `instagramUrl` | 5 · Loja e ajustes | `""` when empty |
-| `settings.playerEnabled` | 5 · Loja e ajustes | boolean |
-| `meta.title`, `meta.description` | 4 · Busca e compartilhamento | required, ≤ 60 / ≤ 160 characters |
-| `meta.ogImage` | 4 · Busca e compartilhamento | left out when no image is set or the attachment is gone. `src` is the `large` size, absolute URL; `alt` is the media library alt text |
-| `ticker` | 2 · Faixa e topo | 2–8 items, each ≤ 40 characters |
-| `splash.greeting`, `kicker`, `sub`, `bubble` | 1 · Splash | required, ≤ 24 / 32 / 60 / 16 characters. The defaults are the copy on screen today |
-| `splash.titleLines` | 1 · Splash | exactly two lines (two fields), each ≤ 12 characters |
-| `splash.poll` | 1 · Splash | the question on the final frame (≤ 32) and its two answers (≤ 16): "sim" goes to the Drop, "não" to the top |
-| `splash.tags` | 1 · Splash | the chips: 2–8, each `{ label ≤ 24, tone }` with the tone one of `default`, `drop`, `new`, `acid`, `soldout`. Edited as one line per chip, `Texto \| tom` |
-| `hero.*` | 2 · Faixa e topo | all required, limits in `src/Settings/Schema.php` |
-| `hero.capMessage` | 2 · Faixa e topo | left out unless both label and body are filled |
+| `meta` | 11 · Busca e compartilhamento | title, description, share image |
+| `ticker` | 2 · Faixa e topo | the marquee (2–8 notices), also the strip under the splash |
+| `splash` | 1 · Splash | greeting, kicker, 2 title lines, sub, poll question + 2 answers, balloon, chips (`Texto \| tom`), 5 photos |
+| `hero` | 2 · Faixa e topo | all texts and the Cap message box |
+| `drop` | 3 · Drop | number, name, heading, text, foot note, button, product category |
+| `protagonista` | 4 · Modo protagonista | title, lead, 3 photos, 3 captions |
+| `trilha` | 5 · Trilha | title, heading, text, side label, 1–12 tracks (`Título \| Artista \| m:ss \| link Spotify`), playlist |
+| `galera` | 6 · A galera | title, lead, 8 photos + captions (a photo without caption leaves the carousel), hashtag, call |
+| `event` | 7 · O rolê | all texts, date and time (Brasília), map link, share texts |
+| `signup` | 8 · Cadastro | the 9 texts (validation messages stay in the code) |
+| `sisterBrand`, `footer` | 9 · Marca irmã e rodapé | texts, Cap logo, 2 optional photos, footer links, Instagram |
+| `storeNotice` | 10 · Aviso da loja | the 6 texts |
+| `settings` | 12 · Loja e ajustes | store URL, floating player, allowed origins |
 
-All text is plain: no HTML, line breaks are `\n`. Copy is pt-BR.
-
-`tiles` (the five splash photos) and the legacy `ctaEnter` / `ctaStore` buttons are left out of `splash` on purpose: the
-landing keeps its static photos and no longer renders those two buttons (the poll took their place). The landing accepts a
-splash without them since `ohayo_frontend` DVB-709. The marquee under the splash is the page `ticker`, not a splash field.
+Footer links: `Rótulo | URL`, optional `| loja` (goes through the store notice), `#anchor` allowed, and two placeholders that follow the
+settings: `@loja` is the store URL and `@instagram` is the Instagram URL (`#galera` while it is empty). Any other `@word` is rejected.
 
 ### Settings tabs follow the page
 
-The tabs follow the order the landing shows things, so an editor finds a text where they see it: 1 · Splash, 2 · Faixa e
-topo, 3 · Marca irmã e rodapé, 4 · Busca e compartilhamento, 5 · Loja e ajustes. A map of the page sits above the tabs
-(sections that are still fixed in the code are greyed), the Splash, Topo and Busca tabs show a sketch of the page that updates
-while typing and marks the field in focus, and fields that are saved but not read by the landing yet say "em breve na
-landing". Field ids never change when a field moves between tabs: they are the keys of the saved option.
-
-### Sections not served yet
-
-`drop`, `protagonista`, `trilha`, `galera`, `event`, `signup`, `sisterBrand`, `footer` and `storeNotice` are
-left out. The landing keeps its static copy for them (`x-ohayo-content-source: partial`). They need fields the settings
-do not have yet (for example the drop's number, name and heading, or the footer's sign and tagline), and a section is
-never half-filled with invented text.
-
-The product category setting (`category`) and the footer links (`footer_links`) are stored but unused until `drop` and
-`footer` are served.
+The tabs follow the order the landing shows things, so an editor finds a text where they see it. A map of the page sits
+above the tabs, every tab with something to edit shows a sketch of its section next to the form that updates while typing
+and marks the field in focus, and the image fields show the site's own photo until another is chosen. Field ids never change
+when a field moves between tabs: they are the keys of the saved option.
 
 ## Revalidate ping (optional)
 
@@ -114,5 +130,5 @@ Only a save that changes the settings pings.
 
 - `make test`: smoke tests (settings, payload, REST, revalidate ping) inside the container.
 - `make test-api`: HTTP checks against the running site (CORS, cache headers, 304, read-only).
-- The payload also validates against the frontend's own zod schemas (`schemas.ts`) for `settings`, `meta`, `ticker` and
-  `hero`.
+- The live payload of a fresh install passes the frontend's own `buildLanding()` with `source: cms` and no issue, and every
+  text, tone, count, image file, alt and size equals the frontend's static fallback (the site today).

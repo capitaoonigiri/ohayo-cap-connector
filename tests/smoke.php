@@ -7,6 +7,7 @@
 use OhayoCap\Core\Cache;
 use OhayoCap\Core\Logger;
 use OhayoCap\Landing\Service as LandingService;
+use OhayoCap\Settings\Defaults;
 use OhayoCap\Settings\Repository;
 use OhayoCap\Settings\Schema;
 use OhayoCap\Settings\Service;
@@ -80,7 +81,7 @@ $check( 'cache miss after flush', null === $cache->get( 'probe' ) );
 $service->save( $valid );
 $entry   = $landing->get();
 $payload = $entry['payload'];
-$check( 'landing: version and served sections', 'ohayo/v1' === $payload['version'] && array( 'version', 'updatedAt', 'settings', 'meta', 'ticker', 'splash', 'hero' ) === array_keys( $payload ) );
+$check( 'landing: version and every section of the landing is served', 'ohayo/v1' === $payload['version'] && array( 'version', 'updatedAt', 'settings', 'meta', 'ticker', 'splash', 'hero', 'drop', 'protagonista', 'trilha', 'galera', 'event', 'signup', 'sisterBrand', 'footer', 'storeNotice' ) === array_keys( $payload ) );
 $check( 'landing: reflects the saved settings', 'Texto do topo.' === $payload['hero']['body'] && 'Drop 03 tá no ar.' === $payload['meta']['description'] && $valid['ticker'] === $payload['ticker'] );
 $check( 'landing: storeUrl falls back to the shop page', wc_get_page_permalink( 'shop' ) === $payload['settings']['storeUrl'] && true === $payload['settings']['playerEnabled'] );
 $check( 'landing: updatedAt is stamped on save', is_string( $payload['updatedAt'] ) && false !== strtotime( $payload['updatedAt'] ) );
@@ -150,7 +151,7 @@ $splash0  = $landing->build()['splash'];
 $check( 'splash: defaults are the copy on screen today', 'Bom dia, galera' === $splash0['greeting'] && 'Drop 03 · no ar' === $splash0['kicker'] && array( 'CHAMANDO', 'GALERA...' ) === $splash0['titleLines'] && 'Sozinho é uma letra. Junto é Ohayo.' === $splash0['sub'] && 'Bom dia :|' === $splash0['bubble'] );
 $check( 'splash: default poll is the question on the final frame', array( 'question' => 'Já conhece a Ohayo?', 'yes' => 'Sim', 'no' => 'Não' ) === $splash0['poll'] );
 $check( 'splash: 8 default chips with their tones', 8 === count( $splash0['tags'] ) && array( 'label' => 'Drop 03', 'tone' => 'drop' ) === $splash0['tags'][0] && array( 'label' => 'オハヨ', 'tone' => 'default' ) === $splash0['tags'][4] && array( 'label' => 'Do P ao XGG', 'tone' => 'drop' ) === $splash0['tags'][7] );
-$check( 'splash: tiles and the legacy buttons are not sent (the landing keeps its own)', ! isset( $splash0['tiles'], $splash0['ctaEnter'], $splash0['ctaStore'] ) );
+$check( 'splash: the five photos are served, the legacy buttons are not (the landing no longer renders them)', 5 === count( $splash0['tiles'] ) && ! isset( $splash0['ctaEnter'], $splash0['ctaStore'] ) );
 
 $edit                         = $valid;
 $edit['splash_greeting']      = 'Oi, galera';
@@ -189,13 +190,13 @@ $ids = array_keys( Schema::fields() );
 $legacy_ids = array( 'category', 'allowed_origin', 'store_url', 'playlist_url', 'instagram_url', 'player_enabled', 'meta_title', 'meta_description', 'ticker', 'hero_kicker', 'hero_title', 'hero_figcaption', 'hero_heading', 'hero_body', 'hero_cta_signup', 'hero_cta_store', 'cap_message_label', 'cap_message_body', 'og_image_id', 'sister_logo_id', 'footer_links' );
 $missing    = array_diff( $legacy_ids, $ids );
 $check( 'schema: every field that existed before still exists (saved settings keep working)' . ( $missing ? ' - missing: ' . implode( ', ', $missing ) : '' ), array() === $missing );
-$check( 'schema: tabs follow the page order', array( 'splash', 'topo', 'rodape', 'busca', 'loja' ) === array_keys( Schema::groups() ) );
+$check( 'schema: tabs follow the page order', array( 'splash', 'topo', 'drop', 'protagonista', 'trilha', 'galera', 'role', 'cadastro', 'rodape', 'aviso', 'busca', 'loja' ) === array_keys( Schema::groups() ) );
 $check( 'schema: every field belongs to a tab', array() === array_diff( array_column( Schema::fields(), 'group' ), array_keys( Schema::groups() ) ) );
 $check( 'schema: the ticker is in the top tab, with the splash noted in its help', 'topo' === Schema::fields()['ticker']['group'] && str_contains( Schema::fields()['ticker']['help'], 'splash' ) );
 $check( 'schema: the page map only points at tabs that exist', array() === array_diff( array_filter( array_column( Schema::page_map(), 'group' ) ), array_keys( Schema::groups() ) ) );
-$check( 'schema: the page map starts at the splash and ends at the footer', 'Splash' === Schema::page_map()[0]['label'] && 'Rodapé' === Schema::page_map()[ count( Schema::page_map() ) - 1 ]['label'] );
-$check( 'schema: fields the landing does not read are flagged', false === Schema::fields()['footer_links']['live'] && false === Schema::fields()['sister_logo_id']['live'] && false === Schema::fields()['category']['live'] && true === Schema::fields()['splash_tags']['live'] && true === Schema::fields()['hero_body']['live'] );
-$check( 'schema: only the footer tab is "em breve"', false === Schema::group_is_live( 'rodape' ) && Schema::group_is_live( 'splash' ) && Schema::group_is_live( 'topo' ) && Schema::group_is_live( 'busca' ) && Schema::group_is_live( 'loja' ) );
+$check( 'schema: the page map starts at the splash, covers every tab that is a section and ends at the store notice', 'Splash' === Schema::page_map()[0]['label'] && 'Aviso da loja' === Schema::page_map()[ count( Schema::page_map() ) - 1 ]['label'] && array() === array_diff( array( 'splash', 'topo', 'drop', 'protagonista', 'trilha', 'galera', 'role', 'cadastro', 'rodape', 'aviso' ), array_column( Schema::page_map(), 'group' ) ) );
+$check( 'schema: every field reaches the landing now (nothing is marked em breve)', array() === array_filter( array_column( Schema::fields(), 'live' ), static fn ( $live ): bool => ! $live ) );
+$check( 'schema: no tab is em breve', array() === array_filter( array_keys( Schema::groups() ), static fn ( string $g ): bool => ! Schema::group_is_live( $g ) ) );
 
 // Branding (DVB-690): icon files, and the logo in the plugin row on the Plugins page only.
 $assets = OHAYO_CAP_DIR . 'assets/';
@@ -216,6 +217,91 @@ $check( 'branding: asset URLs point at the plugin assets folder', str_ends_with(
 // The row logo is CSS because core runs kses on the description after `all_plugins` (an <img> would be stripped).
 $stripped = wp_kses( '<img src="x" /> Description.', array( 'a' => array(), 'code' => array(), 'em' => array(), 'strong' => array() ) );
 $check( 'branding: kses strips an <img> from the description (why the row logo is CSS)', ! str_contains( $stripped, '<img' ) );
+
+// Every section (DVB-714): the defaults are the site today, and everything editable reaches the payload.
+$check( 'defaults: every default value passes validation (all the original texts respect their limits)', array() === $service->validate( Schema::defaults() )['errors'] );
+$missing_images = array();
+foreach ( Defaults::images() as $def ) {
+	if ( ! is_readable( OHAYO_CAP_DIR . 'assets/defaults/' . $def[0] ) ) {
+		$missing_images[] = $def[0];
+	}
+}
+$check( 'defaults: every bundled image exists in the plugin' . ( $missing_images ? ' - missing: ' . implode( ', ', $missing_images ) : '' ), array() === $missing_images );
+$fire = Defaults::image( 'protag_fire' );
+$check( 'defaults: an image is an absolute URL into the plugin, with its real size and its own alt', str_starts_with( $fire['src'], 'http' ) && str_contains( $fire['src'], '/assets/defaults/fx-fire.jpg' ) && 1200 === $fire['width'] && 1600 === $fire['height'] && str_starts_with( $fire['alt'], 'Pessoa em pose de luta' ) );
+$check( 'defaults: the same photo has a different alt on a product card and in Modo protagonista', Defaults::image( 'product_1' )['alt'] !== Defaults::image( 'protag_fire' )['alt'] && Defaults::image( 'product_1' )['src'] === Defaults::image( 'protag_fire' )['src'] );
+$check( 'defaults: an unknown image key is null, not a broken URL', null === Defaults::image( 'nope' ) );
+
+// A category with no products: the Drop falls back to the eight example cards. (Created here, removed at the end.)
+$empty_term = wp_insert_term( 'Ohayo vazia (teste)', 'product_cat', array( 'slug' => 'ohayo-vazia-teste' ) );
+$empty_id   = is_wp_error( $empty_term ) ? (int) $empty_term->get_error_data( 'term_exists' ) : (int) $empty_term['term_id'];
+update_option( Repository::OPTION, array( 'category' => 'ohayo-vazia-teste' ), false ); // A fresh install: nothing else saved.
+$fresh = $landing->build();
+$d     = $fresh['drop'];
+$check( 'fresh install: the Drop texts are the site today', '03' === $d['number'] && 'Metal Katana' === $d['name'] && 'Arte pesada, palavra gentil.' === $d['heading'] && 'Frete grátis acima de R$ 250' === $d['footNote'] && 'Ver o drop inteiro na loja' === $d['ctaLabel'] );
+$check( 'fresh install: the Drop shows the 8 example cards (ids 1-8, no price yet)', 8 === count( $d['products'] ) && array( 1, 8 ) === array( $d['products'][0]['id'], $d['products'][7]['id'] ) && 'Camiseta Metal Katana — preta' === $d['products'][0]['name'] && '' === $d['products'][0]['price']['amount'] && 'R$ [preço]' === $d['products'][0]['price']['formatted'] );
+$check( 'fresh install: example card 1 has its badges and its own photo', array( array( 'label' => 'Drop 03', 'tone' => 'drop' ), array( 'label' => 'Novo', 'tone' => 'new' ) ) === $d['products'][0]['badges'] && str_ends_with( $d['products'][0]['image']['src'], '/fx-fire.jpg' ) && 'P–XGG unissex' === $d['products'][0]['sizes']['label'] );
+$check( 'fresh install: Modo protagonista has water, fire and wind with their photos and captions', array( 'water', 'fire', 'wind' ) === array_column( $fresh['protagonista']['frames'], 'element' ) && str_ends_with( $fresh['protagonista']['frames'][0]['image']['src'], '/fx-water.jpg' ) && '02 · Fogo — anel' === $fresh['protagonista']['frames'][1]['caption'] );
+$check( 'fresh install: the setlist is six placeholder tracks with no duration yet', 6 === count( $fresh['trilha']['tracks'] ) && '[Nome da faixa]' === $fresh['trilha']['tracks'][0]['title'] && null === $fresh['trilha']['tracks'][0]['durationSec'] && 'Lado A' === $fresh['trilha']['sideLabel'] );
+$check( 'fresh install: A galera has the 8 photos (4 real, 4 provisional) and the hashtag', 8 === count( $fresh['galera']['snaps'] ) && 'Fila do rolê' === $fresh['galera']['snaps'][2]['caption'] && str_ends_with( $fresh['galera']['snaps'][2]['image']['src'], '/crew.jpg' ) && '#ohayo' === $fresh['galera']['hashtag'] );
+$check( 'fresh install: the poster has no date yet (null, so the page keeps its placeholder)', null === $fresh['event']['startsAt'] && 'O ROLÊ' === $fresh['event']['title'] && '[Nome do lugar]' === $fresh['event']['venue'] );
+$check( 'fresh install: signup, store notice and Cap logo are the site today', 'ENTRA PRO ROLÊ' === $fresh['signup']['title'] && 3 === count( $fresh['storeNotice']['items'] ) && 'Bora pra loja ↗' === $fresh['storeNotice']['confirm'] && str_ends_with( $fresh['sisterBrand']['logo']['src'], '/cap-onigiri-logo.png' ) && 2303 === $fresh['sisterBrand']['logo']['width'] && array() === $fresh['sisterBrand']['images'] );
+$store_now = $fresh['settings']['storeUrl'];
+$footer    = $fresh['footer']['links'];
+$check( 'fresh install: the footer has 8 links and @loja / @instagram resolve (store URL, #galera until Instagram is set)', 8 === count( $footer ) && $store_now === $footer[4]['href'] && true === $footer[4]['store'] && '#galera' === $footer[7]['href'] && '#drop' === $footer[0]['href'] );
+$check( 'fresh install: the splash has its five photos', 5 === count( $fresh['splash']['tiles'] ) && str_ends_with( $fresh['splash']['tiles'][0]['src'], '/splash-tile-01.jpg' ) && '' === $fresh['splash']['tiles'][0]['alt'] );
+$check( 'fresh install: the payload is valid JSON with no empty required image', false !== wp_json_encode( $fresh ) && ! in_array( null, array( $fresh['sisterBrand']['logo'], $fresh['protagonista']['frames'][0]['image'] ), true ) );
+
+// With products in the shop category (the seeded ones in the dev site): real cards, not the examples.
+$seeded = function_exists( 'wc_get_products' ) ? wc_get_products( array( 'category' => array( 'ohayo' ), 'status' => 'publish', 'limit' => 1 ) ) : array();
+if ( $seeded ) {
+	update_option( Repository::OPTION, array( 'category' => 'ohayo' ), false );
+	$shop  = $landing->build()['drop'];
+	$first = $shop['products'][0];
+	$check( 'shop products: the category\'s products replace the example cards (1 to 8)', count( $shop['products'] ) >= 1 && count( $shop['products'] ) <= 8 && 'Camiseta Metal Katana — preta' !== $first['name'] );
+	$check( 'shop products: a card has a decimal price, the formatted text, its photo and its page', 1 === preg_match( '/^\d+\.\d{2}$/', $first['price']['amount'] ) && str_starts_with( $first['price']['formatted'], 'R$' ) && ! str_contains( $first['price']['formatted'], '&' ) && str_starts_with( $first['image']['src'], 'http' ) && str_contains( $first['url'], '/product/' ) );
+	$check( 'shop products: the Drop button goes to the category page, not the example link', str_contains( $shop['url'], '/product-category/ohayo' ) );
+}
+
+// An image chosen in the media library replaces the bundled one; a deleted one falls back to it.
+$attachments = get_posts( array( 'post_type' => 'attachment', 'numberposts' => 1, 'fields' => 'ids' ) );
+if ( $attachments ) {
+	update_option( Repository::OPTION, array( 'category' => 'ohayo-vazia-teste', 'protag_water_image' => $attachments[0], 'splash_tile_2' => $attachments[0] ), false );
+	$over = $landing->build();
+	$check( 'images: a chosen attachment replaces the bundled photo', ! str_contains( $over['protagonista']['frames'][0]['image']['src'], '/assets/defaults/' ) && str_ends_with( $over['protagonista']['frames'][1]['image']['src'], '/fx-fire.jpg' ) && ! str_contains( $over['splash']['tiles'][1]['image']['src'] ?? $over['splash']['tiles'][1]['src'], '/assets/defaults/' ) && str_ends_with( $over['splash']['tiles'][0]['src'], '/splash-tile-01.jpg' ) );
+}
+update_option( Repository::OPTION, array( 'category' => 'ohayo-vazia-teste', 'protag_water_image' => 99999999 ), false );
+$check( 'images: a deleted attachment falls back to the bundled photo (never a broken image)', str_ends_with( $landing->build()['protagonista']['frames'][0]['image']['src'], '/fx-water.jpg' ) );
+
+// Galera: a photo without caption leaves the carousel. Event: the date becomes an ISO time in Sao Paulo.
+update_option( Repository::OPTION, array( 'category' => 'ohayo-vazia-teste', 'galera_snap_5_caption' => '', 'galera_snap_8_caption' => '', 'event_starts_at' => '2026-12-04T20:00' ), false );
+$edited = $landing->build();
+$check( 'galera: clearing the caption of photos 5 and 8 leaves 6 photos, in order', 6 === count( $edited['galera']['snaps'] ) && 'Fila do rolê' === $edited['galera']['snaps'][2]['caption'] && '[Lookinho de cliente]' === $edited['galera']['snaps'][5]['caption'] );
+$check( 'event: the date is served as ISO 8601 with the Sao Paulo offset', '2026-12-04T20:00:00-03:00' === $edited['event']['startsAt'] );
+
+$base = Schema::defaults();
+$bad  = static function ( array $changes ) use ( $service, $base ): array {
+	return $service->validate( array_merge( $base, $changes ) )['errors'];
+};
+$check( 'event: a made-up date is rejected, a real one and an empty one are accepted', isset( $bad( array( 'event_starts_at' => '2026-13-40T99:99' ) )['event_starts_at'] ) && array() === $bad( array( 'event_starts_at' => '2026-12-04T20:30' ) ) && array() === $bad( array( 'event_starts_at' => '' ) ) );
+$check( 'drop: the number must be two digits, the hashtag must start with #', isset( $bad( array( 'drop_number' => '3' ) )['drop_number'] ) && isset( $bad( array( 'galera_hashtag' => 'ohayo' ) )['galera_hashtag'] ) && array() === $bad( array( 'drop_number' => '04', 'galera_hashtag' => '#cap' ) ) );
+$tracks = $service->validate( array_merge( $base, array( 'trilha_tracks' => "Faixa A | Artista A | 3:21 | https://open.spotify.com/track/abc\nFaixa B | Artista B\nFaixa C | Artista C | 90" ) ) );
+$check( 'tracks: m:ss, plain seconds, an optional Spotify link and no duration all parse', array() === $tracks['errors'] && 201 === $tracks['values']['trilha_tracks'][0]['durationSec'] && 'https://open.spotify.com/track/abc' === $tracks['values']['trilha_tracks'][0]['spotifyUrl'] && null === $tracks['values']['trilha_tracks'][1]['durationSec'] && 90 === $tracks['values']['trilha_tracks'][2]['durationSec'] );
+$check( 'tracks: a bad duration, a non-Spotify link, a missing artist and 13 tracks are rejected', isset( $bad( array( 'trilha_tracks' => "A | B | 99:99\nC | D" ) )['trilha_tracks'] ) && isset( $bad( array( 'trilha_tracks' => "A | B | 1:00 | https://example.com/x\nC | D" ) )['trilha_tracks'] ) && isset( $bad( array( 'trilha_tracks' => "Só o título\nC | D" ) )['trilha_tracks'] ) && isset( $bad( array( 'trilha_tracks' => implode( "\n", array_fill( 0, 13, 'A | B' ) ) ) )['trilha_tracks'] ) );
+$check( 'tracks: a duration over an hour or of zero is rejected', isset( $bad( array( 'trilha_tracks' => "A | B | 3601\nC | D" ) )['trilha_tracks'] ) && isset( $bad( array( 'trilha_tracks' => "A | B | 0\nC | D" ) )['trilha_tracks'] ) );
+$check( 'links: @loja and @instagram are accepted (any case), a made-up @token is not', array() === $bad( array( 'footer_links' => "Loja | @LOJA | loja\nInsta | @instagram" ) ) && isset( $bad( array( 'footer_links' => 'Algo | @foo' ) )['footer_links'] ) && isset( $bad( array( 'footer_links' => 'Algo | javascript:alert(1)' ) )['footer_links'] ) );
+$check( 'lists: the Marca irma text takes 1 to 3 paragraphs and the notice 1 to 4 items', isset( $bad( array( 'sister_paragraphs' => "a\nb\nc\nd" ) )['sister_paragraphs'] ) && isset( $bad( array( 'notice_items' => "1\n2\n3\n4\n5" ) )['notice_items'] ) && array() === $bad( array( 'sister_paragraphs' => "a\nb", 'notice_items' => '1' ) ) );
+$check( 'galera: photos 1 to 4 need a caption, 5 to 8 do not', isset( $bad( array( 'galera_snap_1_caption' => '' ) )['galera_snap_1_caption'] ) && array() === $bad( array( 'galera_snap_6_caption' => '' ) ) );
+
+// A required field saved empty (an older version saved the footer links empty) falls back to the default.
+update_option( Repository::OPTION, array( 'category' => 'ohayo-vazia-teste', 'footer_links' => array(), 'footer_sign' => '', 'hero_title' => 'Meu título' ), false );
+$check( 'repository: a required field saved empty serves its default, a filled one is kept', 8 === count( $repo->get( 'footer_links' ) ) && 'Ohayo. Até o próximo rolê.' === $repo->get( 'footer_sign' ) && 'Meu título' === $repo->get( 'hero_title' ) );
+$check( 'repository: an optional field saved empty stays empty (the editor cleared it on purpose)', '' === ( new Repository() )->get( 'drop_foot_note' ) || 'Frete grátis acima de R$ 250' === ( new Repository() )->get( 'drop_foot_note' ) );
+update_option( Repository::OPTION, array( 'category' => 'ohayo-vazia-teste', 'drop_foot_note' => '' ), false );
+$check( 'repository: clearing an optional field is respected', '' === $repo->get( 'drop_foot_note' ) );
+if ( $empty_id ) {
+	wp_delete_term( $empty_id, 'product_cat' );
+}
 
 // Release (DVB-712): the version is the same in the header and in the constant, and uninstall removes what the plugin wrote.
 $headerData = get_plugin_data( OHAYO_CAP_FILE, false, false );

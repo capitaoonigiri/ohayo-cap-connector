@@ -89,6 +89,10 @@ class Service {
 					/* translators: 1: field label, 2: character limit. */
 					return sprintf( __( '%1$s passa de %2$d caracteres.', 'ohayo-cap-connector' ), $label, $max );
 				}
+				if ( ! empty( $def['pattern'] ) && 1 !== preg_match( (string) $def['pattern'], $value ) ) {
+					/* translators: %s: field label. */
+					return sprintf( __( '%s está num formato inválido (veja a dica do campo).', 'ohayo-cap-connector' ), $label );
+				}
 				return array( $value );
 
 			case Schema::TYPE_URL:
@@ -124,7 +128,7 @@ class Service {
 				foreach ( $this->lines( $this->as_text( $raw ) ) as $line ) {
 					$parts = array_map( 'trim', explode( '|', $line ) );
 					$href  = $parts[1] ?? '';
-					$href  = 0 === strpos( $href, '#' ) && strlen( $href ) > 1 ? sanitize_text_field( $href ) : $this->clean_url( $href );
+					$href  = in_array( strtolower( $href ), Schema::LINK_TOKENS, true ) ? strtolower( $href ) : ( str_starts_with( $href, '@' ) ? null : ( 0 === strpos( $href, '#' ) && strlen( $href ) > 1 ? sanitize_text_field( $href ) : $this->clean_url( $href ) ) );
 					if ( '' === ( $parts[0] ?? '' ) || null === $href ) {
 						/* translators: %s: the rejected line. */
 						return sprintf( __( 'Link inválido: "%s". Use: Rótulo | URL.', 'ohayo-cap-connector' ), $line );
@@ -154,6 +158,52 @@ class Service {
 					$items[] = array(
 						'label' => $text,
 						'tone'  => $tone,
+					);
+				}
+				return $this->check_items( $items, $def, $label, false ) ?? array( $items );
+
+			case Schema::TYPE_DATETIME:
+				$value = trim( (string) $raw );
+				if ( '' === $value ) {
+					return $required ? sprintf( /* translators: %s: field label. */ __( '%s é obrigatório.', 'ohayo-cap-connector' ), $label ) : array( '' );
+				}
+				$date = \DateTimeImmutable::createFromFormat( '!Y-m-d\TH:i', str_replace( ' ', 'T', substr( $value, 0, 16 ) ), new \DateTimeZone( 'America/Sao_Paulo' ) );
+				if ( false === $date || $date->format( 'Y-m-d\TH:i' ) !== str_replace( ' ', 'T', substr( $value, 0, 16 ) ) ) {
+					/* translators: %s: field label. */
+					return sprintf( __( '%s precisa ser uma data e hora válidas.', 'ohayo-cap-connector' ), $label );
+				}
+				return array( $date->format( 'Y-m-d\TH:i' ) );
+
+			case Schema::TYPE_TRACKS:
+				$items = array();
+				foreach ( $this->lines( $this->as_text( $raw ) ) as $line ) {
+					$parts  = array_map( 'trim', explode( '|', $line, 4 ) );
+					$title  = sanitize_text_field( $parts[0] );
+					$artist = sanitize_text_field( $parts[1] ?? '' );
+					if ( '' === $title || '' === $artist ) {
+						/* translators: %s: the rejected line. */
+						return sprintf( __( 'Faixa inválida: "%s". Use: Título | Artista | m:ss | link do Spotify (os dois últimos são opcionais).', 'ohayo-cap-connector' ), $line );
+					}
+					if ( $max && ( mb_strlen( $title ) > $max || mb_strlen( $artist ) > $max ) ) {
+						/* translators: 1: field label, 2: character limit. */
+						return sprintf( __( '%1$s: título e artista têm no máximo %2$d caracteres.', 'ohayo-cap-connector' ), $label, $max );
+					}
+					$seconds = $this->seconds( $parts[2] ?? '' );
+					if ( false === $seconds ) {
+						/* translators: %s: the rejected line. */
+						return sprintf( __( 'Duração inválida em "%s". Use m:ss (de 0:01 a 60:00) ou deixe vazio.', 'ohayo-cap-connector' ), $line );
+					}
+					$link = trim( $parts[3] ?? '' );
+					$url  = '' === $link ? '' : $this->clean_url( $link );
+					if ( null === $url || ( '' !== $url && 'open.spotify.com' !== wp_parse_url( $url, PHP_URL_HOST ) ) ) {
+						/* translators: %s: the rejected line. */
+						return sprintf( __( 'O link da faixa em "%s" precisa ser do Spotify (open.spotify.com).', 'ohayo-cap-connector' ), $line );
+					}
+					$items[] = array(
+						'title'       => $title,
+						'artist'      => $artist,
+						'durationSec' => $seconds,
+						'spotifyUrl'  => $url,
 					);
 				}
 				return $this->check_items( $items, $def, $label, false ) ?? array( $items );
@@ -212,6 +262,10 @@ class Service {
 		}
 		$lines = array();
 		foreach ( $raw as $item ) {
+			if ( is_array( $item ) && isset( $item['title'], $item['artist'] ) ) {
+				$lines[] = Schema::track_line( $item ); // A track.
+				continue;
+			}
 			if ( is_array( $item ) && isset( $item['tone'] ) ) {
 				$lines[] = trim( ( $item['label'] ?? '' ) . ' | ' . $item['tone'] ); // A chip.
 				continue;
@@ -219,6 +273,24 @@ class Service {
 			$lines[] = is_array( $item ) ? trim( ( $item['label'] ?? '' ) . ' | ' . ( $item['href'] ?? '' ) . ( ! empty( $item['store'] ) ? ' | loja' : '' ) ) : (string) $item;
 		}
 		return implode( "\n", $lines );
+	}
+
+	/** "3:21", "1:02:05" or plain seconds to seconds; null for empty; false when it is not a duration in 1-3600 s. */
+	private function seconds( string $text ): int|false|null {
+		$text = trim( $text );
+		if ( '' === $text ) {
+			return null;
+		}
+		if ( 1 === preg_match( '/^(\d{1,2}):([0-5]\d)$/', $text, $m ) ) {
+			$total = (int) $m[1] * 60 + (int) $m[2];
+		} elseif ( 1 === preg_match( '/^(\d):([0-5]\d):([0-5]\d)$/', $text, $m ) ) {
+			$total = (int) $m[1] * 3600 + (int) $m[2] * 60 + (int) $m[3];
+		} elseif ( 1 === preg_match( '/^\d{1,4}$/', $text ) ) {
+			$total = (int) $text;
+		} else {
+			return false;
+		}
+		return $total >= 1 && $total <= 3600 ? $total : false;
 	}
 
 	/** @return string[] trimmed, non-empty lines. */
