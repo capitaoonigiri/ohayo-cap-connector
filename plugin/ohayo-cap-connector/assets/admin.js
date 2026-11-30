@@ -35,6 +35,8 @@
 		var input = field.querySelector( 'input[type="hidden"]' );
 		var img = field.querySelector( 'img' );
 		var clear = field.querySelector( '[data-clear]' );
+		var note = field.querySelector( '.ohayo-cap__default-note' );
+		var fallback = field.dataset.default || '';
 		var frame;
 
 		field.querySelector( '[data-pick]' ).addEventListener( 'click', function () {
@@ -51,6 +53,9 @@
 					img.src = ( attachment.sizes && attachment.sizes.medium ? attachment.sizes.medium : attachment ).url;
 					img.hidden = false;
 					clear.hidden = false;
+					if ( note ) {
+						note.hidden = true;
+					}
 				} );
 			}
 			frame.open();
@@ -58,8 +63,17 @@
 
 		clear.addEventListener( 'click', function () {
 			input.value = '0';
-			img.hidden = true;
 			clear.hidden = true;
+			if ( fallback ) {
+				// Back to the photo the site uses today.
+				img.src = fallback;
+				img.hidden = false;
+				if ( note ) {
+					note.hidden = false;
+				}
+				return;
+			}
+			img.hidden = true;
 		} );
 	} );
 
@@ -106,6 +120,67 @@
 		document.querySelectorAll( '[data-capmsg]' ).forEach( function ( box ) {
 			box.hidden = ! ( value( 'cap_message_label' ) && value( 'cap_message_body' ) );
 		} );
+		document.querySelectorAll( '[data-bind-lines]' ).forEach( function ( box ) {
+			box.textContent = '';
+			lines( box.dataset.bindLines ).forEach( function ( line ) {
+				var item = document.createElement( box.dataset.tag || 'span' );
+				item.textContent = line;
+				box.appendChild( item );
+			} );
+		} );
+		document.querySelectorAll( '[data-bind-links]' ).forEach( function ( box ) {
+			box.textContent = '';
+			lines( box.dataset.bindLinks ).forEach( function ( line ) {
+				var link = document.createElement( 'span' );
+				link.className = 'oc-link';
+				link.textContent = line.split( '|' )[ 0 ].trim();
+				box.appendChild( link );
+			} );
+		} );
+		document.querySelectorAll( '[data-bind-tracks]' ).forEach( function ( box ) {
+			box.textContent = '';
+			lines( box.dataset.bindTracks ).forEach( function ( line ) {
+				var parts = line.split( '|' ).map( function ( part ) {
+					return part.trim();
+				} );
+				var item = document.createElement( 'li' );
+				item.textContent = parts[ 0 ] + ' \u2014 ' + ( parts[ 1 ] || '' ) + '   ' + ( parts[ 2 ] || '[0:00]' );
+				box.appendChild( item );
+			} );
+		} );
+		document.querySelectorAll( '[data-bind-summary="trilha"]' ).forEach( function ( node ) {
+			var tracks = lines( 'trilha_tracks' );
+			var total = 0;
+			var known = tracks.length > 0;
+			tracks.forEach( function ( line ) {
+				var match = /^(\d{1,2}):([0-5]\d)$/.exec( ( line.split( '|' )[ 2 ] || '' ).trim() );
+				if ( match ) {
+					total += Number( match[ 1 ] ) * 60 + Number( match[ 2 ] );
+				} else {
+					known = false;
+				}
+			} );
+			var shown = known ? Math.floor( total / 60 ) + ':' + String( total % 60 ).padStart( 2, '0' ) : '[tempo total]';
+			node.textContent = value( 'trilha_side_label' ) + ' \u00b7 ' + tracks.length + ' faixas \u00b7 ' + shown;
+		} );
+		document.querySelectorAll( '[data-bind-date]' ).forEach( function ( node ) {
+			node.textContent = dateText( value( node.dataset.bindDate ) );
+		} );
+		document.querySelectorAll( '[data-snap]' ).forEach( function ( snap ) {
+			snap.hidden = ! value( 'galera_snap_' + snap.dataset.snap + '_caption' );
+		} );
+	}
+
+	// The poster's "SEXTA \u00b7 20H \u00b7 04/12" from the date field, the way the landing writes it (S\u00e3o Paulo time).
+	function dateText( raw ) {
+		var match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec( raw );
+		if ( ! match ) {
+			return 'SEXTA \u00b7 20H \u00b7 [dd/mm]';
+		}
+		var date = new Date( Number( match[ 1 ] ), Number( match[ 2 ] ) - 1, Number( match[ 3 ] ), Number( match[ 4 ] ), Number( match[ 5 ] ) );
+		var day = new Intl.DateTimeFormat( 'pt-BR', { weekday: 'long' } ).format( date ).split( '-' )[ 0 ].toUpperCase();
+		var time = Number( match[ 5 ] ) === 0 ? Number( match[ 4 ] ) + 'H' : Number( match[ 4 ] ) + 'H' + match[ 5 ];
+		return day + ' \u00b7 ' + time + ' \u00b7 ' + match[ 3 ] + '/' + match[ 2 ];
 	}
 
 	function mark( id ) {
@@ -115,7 +190,7 @@
 		if ( ! id ) {
 			return;
 		}
-		document.querySelectorAll( '[data-bind="' + id + '"], [data-bind-chips="' + id + '"], [data-bind-ticker="' + id + '"]' ).forEach( function ( node ) {
+		document.querySelectorAll( '[data-bind="' + id + '"], [data-bind-chips="' + id + '"], [data-bind-ticker="' + id + '"], [data-bind-lines="' + id + '"], [data-bind-links="' + id + '"], [data-bind-tracks="' + id + '"], [data-bind-date="' + id + '"]' ).forEach( function ( node ) {
 			node.classList.add( 'is-focus' );
 		} );
 		if ( id === 'cap_message_label' || id === 'cap_message_body' ) {
