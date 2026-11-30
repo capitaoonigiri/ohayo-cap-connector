@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Ohayo CAP Connector
  * Description:       Lets the CAP team edit the content of the Ohayo landing page (texts, images, links, product category, allowed origin) and serves it to the landing.
- * Version:           0.1.0
+ * Version:           0.2.0
  * Requires at least: 6.8
  * Requires PHP:      8.2
  * Requires Plugins:  woocommerce
@@ -18,7 +18,7 @@ declare(strict_types=1);
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'OHAYO_CAP_VERSION', '0.1.0' );
+define( 'OHAYO_CAP_VERSION', '0.2.0' );
 define( 'OHAYO_CAP_FILE', __FILE__ );
 define( 'OHAYO_CAP_DIR', plugin_dir_path( __FILE__ ) );
 define( 'OHAYO_CAP_URL', plugin_dir_url( __FILE__ ) );

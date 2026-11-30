@@ -217,6 +217,26 @@ $check( 'branding: asset URLs point at the plugin assets folder', str_ends_with(
 $stripped = wp_kses( '<img src="x" /> Description.', array( 'a' => array(), 'code' => array(), 'em' => array(), 'strong' => array() ) );
 $check( 'branding: kses strips an <img> from the description (why the row logo is CSS)', ! str_contains( $stripped, '<img' ) );
 
+// Release (DVB-712): the version is the same in the header and in the constant, and uninstall removes what the plugin wrote.
+$headerData = get_plugin_data( OHAYO_CAP_FILE, false, false );
+$check( 'release: the plugin header version equals OHAYO_CAP_VERSION', '' !== $headerData['Version'] && OHAYO_CAP_VERSION === $headerData['Version'] );
+
+$service->save( $changed ); // Makes sure the settings, the cache counter and the updated-at stamp all exist.
+$landing->get();            // Writes a cached payload transient under the current cache version.
+set_transient( 'ohayo_cap_draft_999', array( 'input' => array(), 'errors' => array() ), 60 );
+set_transient( 'someone_elses_transient', 'keep', 60 );
+$before = array( get_option( Repository::OPTION ), get_option( Cache::VERSION_OPTION ), get_option( LandingService::UPDATED_OPTION ), get_transient( 'ohayo_cap_v' . $cache->version() . '_landing' ), get_transient( 'ohayo_cap_draft_999' ) );
+$check( 'uninstall (setup): everything the plugin writes exists before', ! in_array( false, $before, true ) );
+if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
+	define( 'WP_UNINSTALL_PLUGIN', plugin_basename( OHAYO_CAP_FILE ) );
+}
+include OHAYO_CAP_DIR . 'uninstall.php';
+wp_cache_flush();
+$check( 'uninstall: the settings, the cache counter and the updated-at stamp are gone', false === get_option( Repository::OPTION ) && false === get_option( Cache::VERSION_OPTION ) && false === get_option( LandingService::UPDATED_OPTION ) );
+$check( 'uninstall: the cached payload and the form draft are gone, whatever the cache version', false === get_transient( 'ohayo_cap_v' . $cache->version() . '_landing' ) && false === get_transient( 'ohayo_cap_draft_999' ) );
+$check( 'uninstall: another plugin\'s transient is left alone', 'keep' === get_transient( 'someone_elses_transient' ) );
+delete_transient( 'someone_elses_transient' );
+
 if ( null === $stored ) {
 	delete_option( Repository::OPTION );
 } else {
