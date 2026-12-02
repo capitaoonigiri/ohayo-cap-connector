@@ -65,10 +65,11 @@ class SettingsPage {
 			array(
 				'pick'   => __( 'Escolher imagem', 'ohayo-cap-connector' ),
 				'choose' => __( 'Usar esta imagem', 'ohayo-cap-connector' ),
-				'many'   => __( 'Escolher fotos para a galeria', 'ohayo-cap-connector' ),
+				'many'   => __( 'Escolher fotos', 'ohayo-cap-connector' ),
 				'upload' => rest_url( 'wp/v2/media' ),
 				'nonce'  => wp_create_nonce( 'wp_rest' ),
 				'busy'   => __( 'Enviando…', 'ohayo-cap-connector' ),
+				'restore' => __( 'Voltar a lista para o padrão do plugin? O que foi mudado nela some quando você salvar.', 'ohayo-cap-connector' ),
 				'failed' => __( 'Não foi possível enviar esta imagem. Use JPG, PNG ou WebP.', 'ohayo-cap-connector' ),
 				'site'   => __( 'foto padrão do site', 'ohayo-cap-connector' ),
 			)
@@ -144,6 +145,11 @@ class SettingsPage {
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 				<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>" />
 				<?php wp_nonce_field( self::NONCE ); ?>
+				<datalist id="ohayo-link-targets">
+					<?php foreach ( array( '#topo', '#drop', '#protagonista', '#trilha', '#galera', '#role', '#entra', '#cap', '@loja', '@instagram' ) as $target ) : ?>
+						<option value="<?php echo esc_attr( $target ); ?>"></option>
+					<?php endforeach; ?>
+				</datalist>
 
 				<?php foreach ( $groups as $group_id => $group_label ) : ?>
 					<section id="ohayo-tab-<?php echo esc_attr( $group_id ); ?>" class="ohayo-cap__panel" data-panel="<?php echo esc_attr( $group_id ); ?>"<?php echo $group_id === $active ? '' : ' hidden'; ?>>
@@ -152,16 +158,8 @@ class SettingsPage {
 							<div class="ohayo-cap__fields">
 								<table class="form-table" role="presentation">
 									<?php
-									$gallery_done = false;
 									foreach ( Schema::fields() as $id => $def ) {
 										if ( $def['group'] !== $group_id ) {
-											continue;
-										}
-										if ( 'galera' === $group_id && 0 === strpos( $id, 'galera_snap_' ) ) {
-											if ( ! $gallery_done ) {
-												$this->render_gallery( $values, $errors );
-												$gallery_done = true;
-											}
 											continue;
 										}
 										$this->render_row( $id, $def, $values[ $id ] ?? $def['default'], $errors[ $id ] ?? '' );
@@ -204,7 +202,10 @@ class SettingsPage {
 						printf( '<textarea id="%1$s" name="%2$s" rows="5" class="large-text code">%3$s</textarea>', esc_attr( $dom ), esc_attr( $name ), esc_textarea( is_array( $value ) ? implode( "\n", array_map( 'strval', $value ) ) : (string) $value ) );
 						break;
 					case Schema::TYPE_LINKS:
-						printf( '<textarea id="%1$s" name="%2$s" rows="6" class="large-text code">%3$s</textarea>', esc_attr( $dom ), esc_attr( $name ), esc_textarea( $this->links_to_text( $value ) ) );
+						$this->render_links( $id, $def, $value );
+						break;
+					case Schema::TYPE_PHOTOS:
+						$this->render_photos( $id, $def, $value );
 						break;
 					case Schema::TYPE_TRACKS:
 						printf( '<textarea id="%1$s" name="%2$s" rows="8" class="large-text code">%3$s</textarea>', esc_attr( $dom ), esc_attr( $name ), esc_textarea( $this->tracks_to_text( $value ) ) );
@@ -268,59 +269,127 @@ class SettingsPage {
 	}
 
 	/**
-	 * The galera photos as one grid: each card holds a photo and its caption (the same eight image + caption fields,
-	 * so storage and the API are unchanged). admin.js adds reorder, multi-pick and drop-to-upload on top.
+	 * A link list (DVB-725): one row per link with its text, its target and the store-notice toggle, a trash button per
+	 * row, a + button to add one and "Restaurar padrão" to bring back the plugin's links. The rows post as
+	 * `ohayo[id][n][label|href|store]`; admin.js renumbers them after every add, delete or move.
 	 *
-	 * @param array<string, mixed>  $values
-	 * @param array<string, string> $errors
+	 * @param array<string, mixed> $def
 	 */
-	private function render_gallery( array $values, array $errors ): void {
+	private function render_links( string $id, array $def, mixed $value ): void {
+		$rows     = $this->link_list( $value );
+		$defaults = $this->link_list( $def['default'] );
+		$max      = (int) $def['max_items'];
 		?>
-		<tr class="ohayo-cap__gallery-row">
-			<td colspan="2">
-				<div class="oc-gallery" data-gallery>
-					<div class="oc-gallery__bar">
-						<button type="button" class="button button-primary" data-gallery-many><?php esc_html_e( 'Escolher ou enviar várias fotos', 'ohayo-cap-connector' ); ?></button>
-						<span class="description"><?php esc_html_e( 'Arraste as fotos para trocar a ordem. Solte arquivos do computador em cima de uma foto para enviar ao WordPress. Fotos 5 a 8 sem legenda saem do carrossel.', 'ohayo-cap-connector' ); ?></span>
-					</div>
-					<div class="oc-gallery__grid">
-						<?php
-						for ( $n = 1; $n <= 8; $n++ ) :
-							$image_id   = "galera_snap_{$n}_image";
-							$caption_id = "galera_snap_{$n}_caption";
-							$def        = Schema::fields()[ $caption_id ];
-							$attachment = (int) ( $values[ $image_id ] ?? 0 );
-							$chosen     = $attachment ? wp_get_attachment_image_url( $attachment, 'medium' ) : '';
-							$default    = Defaults::image( "snap_$n" );
-							$shown      = $chosen ? $chosen : ( $default ? $default['src'] : '' );
-							$error      = $errors[ $caption_id ] ?? ( $errors[ $image_id ] ?? '' );
-							?>
-							<div class="oc-slot<?php echo $error ? ' ohayo-cap__invalid' : ''; ?>" data-slot="<?php echo (int) $n; ?>" draggable="true"<?php echo $default ? ' data-default="' . esc_url( $default['src'] ) . '"' : ''; ?>>
-								<div class="oc-slot__thumb">
-									<span class="oc-slot__n"><?php echo (int) $n; ?></span>
-									<img src="<?php echo esc_url( (string) $shown ); ?>" alt="" draggable="false" <?php echo $shown ? '' : 'hidden'; ?> />
-									<span class="oc-slot__note"<?php echo $chosen ? ' hidden' : ''; ?>><?php esc_html_e( 'foto padrão do site', 'ohayo-cap-connector' ); ?></span>
-									<span class="oc-slot__busy" hidden></span>
-								</div>
-								<input type="hidden" id="ohayo-<?php echo esc_attr( $image_id ); ?>" name="ohayo[<?php echo esc_attr( $image_id ); ?>]" value="<?php echo esc_attr( (string) $attachment ); ?>" />
-								<input type="text" id="ohayo-<?php echo esc_attr( $caption_id ); ?>" name="ohayo[<?php echo esc_attr( $caption_id ); ?>]" value="<?php echo esc_attr( (string) ( $values[ $caption_id ] ?? '' ) ); ?>" maxlength="<?php echo (int) $def['max']; ?>" placeholder="<?php echo $n <= 4 ? esc_attr__( 'Legenda', 'ohayo-cap-connector' ) : esc_attr__( 'Legenda (vazia = fora)', 'ohayo-cap-connector' ); ?>" aria-label="<?php echo esc_attr( sprintf( /* translators: %d: photo number. */ __( 'Foto %d · legenda', 'ohayo-cap-connector' ), $n ) ); ?>" />
-								<div class="oc-slot__actions">
-									<button type="button" class="button button-small" data-slot-pick><?php esc_html_e( 'Trocar', 'ohayo-cap-connector' ); ?></button>
-									<button type="button" class="button-link" data-slot-clear<?php echo $chosen ? '' : ' hidden'; ?>><?php esc_html_e( 'Foto do site', 'ohayo-cap-connector' ); ?></button>
-									<span class="oc-slot__move">
-										<button type="button" class="button button-small" data-slot-left aria-label="<?php esc_attr_e( 'Mover para trás', 'ohayo-cap-connector' ); ?>">←</button>
-										<button type="button" class="button button-small" data-slot-right aria-label="<?php esc_attr_e( 'Mover para frente', 'ohayo-cap-connector' ); ?>">→</button>
-									</span>
-								</div>
-								<?php if ( $error ) : ?>
-									<p class="ohayo-cap__error" role="alert"><?php echo esc_html( $error ); ?></p>
-								<?php endif; ?>
-							</div>
-						<?php endfor; ?>
-					</div>
-				</div>
-			</td>
-		</tr>
+		<div class="oc-rep" data-links="<?php echo esc_attr( $id ); ?>" data-max="<?php echo (int) $max; ?>" data-defaults="<?php echo esc_attr( (string) wp_json_encode( $defaults ) ); ?>">
+			<div class="oc-rep__head" aria-hidden="true"><span><?php esc_html_e( 'Texto', 'ohayo-cap-connector' ); ?></span><span><?php esc_html_e( 'Link', 'ohayo-cap-connector' ); ?></span></div>
+			<div class="oc-rep__rows" id="ohayo-<?php echo esc_attr( $id ); ?>" data-rows>
+				<?php
+				foreach ( $rows as $n => $row ) {
+					$this->link_row( $id, (int) $def['max'], (string) $n, $row );
+				}
+				?>
+			</div>
+			<template data-row-template><?php $this->link_row( $id, (int) $def['max'], '__n__', array( 'label' => '', 'href' => '', 'store' => false ) ); ?></template>
+			<p class="oc-rep__bar">
+				<button type="button" class="button oc-rep__add" data-rep-add><span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span> <?php esc_html_e( 'Adicionar link', 'ohayo-cap-connector' ); ?></button>
+				<button type="button" class="button-link" data-rep-reset><span class="dashicons dashicons-undo" aria-hidden="true"></span> <?php esc_html_e( 'Restaurar padrão', 'ohayo-cap-connector' ); ?></button>
+				<?php /* translators: %d: maximum number of links. */ ?>
+				<span class="oc-rep__count description"><?php echo esc_html( sprintf( __( 'até %d links', 'ohayo-cap-connector' ), $max ) ); ?></span>
+			</p>
+		</div>
+		<?php
+	}
+
+	/** @param array{label: string, href: string, store: bool} $row */
+	private function link_row( string $id, int $limit, string $n, array $row ): void {
+		$base = 'ohayo[' . $id . '][' . $n . ']';
+		?>
+		<div class="oc-rep__row" data-row>
+			<input type="text" name="<?php echo esc_attr( $base . '[label]' ); ?>" data-k="label" value="<?php echo esc_attr( $row['label'] ); ?>"<?php echo $limit ? ' maxlength="' . (int) $limit . '"' : ''; ?> placeholder="<?php esc_attr_e( 'Texto do botão', 'ohayo-cap-connector' ); ?>" aria-label="<?php esc_attr_e( 'Texto do link', 'ohayo-cap-connector' ); ?>" />
+			<input type="text" class="code" name="<?php echo esc_attr( $base . '[href]' ); ?>" data-k="href" value="<?php echo esc_attr( $row['href'] ); ?>" placeholder="https://…, #ancora, @loja" aria-label="<?php esc_attr_e( 'Para onde o link leva', 'ohayo-cap-connector' ); ?>" list="ohayo-link-targets" />
+			<label class="oc-rep__store" title="<?php esc_attr_e( 'Antes de abrir, mostra o aviso de que a pessoa vai para a loja da Cap', 'ohayo-cap-connector' ); ?>"><input type="checkbox" name="<?php echo esc_attr( $base . '[store]' ); ?>" data-k="store" value="1" <?php checked( $row['store'] ); ?> /> <?php esc_html_e( 'aviso da loja', 'ohayo-cap-connector' ); ?></label>
+			<span class="oc-rep__tools">
+				<button type="button" class="button-link oc-rep__icon" data-rep-up aria-label="<?php esc_attr_e( 'Subir', 'ohayo-cap-connector' ); ?>"><span class="dashicons dashicons-arrow-up-alt2" aria-hidden="true"></span></button>
+				<button type="button" class="button-link oc-rep__icon" data-rep-down aria-label="<?php esc_attr_e( 'Descer', 'ohayo-cap-connector' ); ?>"><span class="dashicons dashicons-arrow-down-alt2" aria-hidden="true"></span></button>
+				<button type="button" class="button-link oc-rep__icon oc-rep__del" data-rep-del aria-label="<?php esc_attr_e( 'Excluir link', 'ohayo-cap-connector' ); ?>" title="<?php esc_attr_e( 'Excluir', 'ohayo-cap-connector' ); ?>"><span class="dashicons dashicons-trash" aria-hidden="true"></span></button>
+			</span>
+		</div>
+		<?php
+	}
+
+	/**
+	 * A photo list (DVB-726): a grid of cards, one per photo, with its caption (and, for Modo protagonista, the drawing).
+	 * "Adicionar fotos" picks several from the library, files dropped on the grid are uploaded to it, a card is dragged
+	 * (or moved with the arrows) to reorder and removed with the trash button. "Restaurar padrão" brings back the site's
+	 * photos. Cards post as `ohayo[id][n][image|slot|caption|element]`; admin.js renumbers them.
+	 *
+	 * @param array<string, mixed> $def
+	 */
+	private function render_photos( string $id, array $def, mixed $value ): void {
+		$rows     = $this->photo_list( $value );
+		$defaults = array_map(
+			static function ( array $item ): array {
+				$image       = Defaults::image( $item['slot'] );
+				$item['src'] = $image ? $image['src'] : '';
+				return $item;
+			},
+			$this->photo_list( $def['default'] )
+		);
+		$elements = ! empty( $def['elements'] );
+		$max      = (int) $def['max_items'];
+		?>
+		<div class="oc-gallery" data-photos="<?php echo esc_attr( $id ); ?>" data-max="<?php echo (int) $max; ?>" data-defaults="<?php echo esc_attr( (string) wp_json_encode( $defaults ) ); ?>">
+			<div class="oc-gallery__bar">
+				<button type="button" class="button button-primary" data-photos-add><span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span> <?php esc_html_e( 'Adicionar fotos', 'ohayo-cap-connector' ); ?></button>
+				<button type="button" class="button-link" data-rep-reset><span class="dashicons dashicons-undo" aria-hidden="true"></span> <?php esc_html_e( 'Restaurar padrão', 'ohayo-cap-connector' ); ?></button>
+				<?php /* translators: %d: maximum number of photos. */ ?>
+				<span class="description"><?php echo esc_html( sprintf( __( 'Até %d fotos. Arraste uma foto para mudar a ordem; solte arquivos do computador aqui para enviar ao WordPress.', 'ohayo-cap-connector' ), $max ) ); ?></span>
+			</div>
+			<div class="oc-gallery__grid" id="ohayo-<?php echo esc_attr( $id ); ?>" data-rows>
+				<?php
+				foreach ( $rows as $n => $row ) {
+					$this->photo_card( $id, (int) $def['max'], $elements, (string) $n, $row );
+				}
+				?>
+			</div>
+			<template data-row-template><?php $this->photo_card( $id, (int) $def['max'], $elements, '__n__', array( 'image' => 0, 'slot' => '', 'caption' => '', 'element' => $elements ? 'water' : '' ) ); ?></template>
+		</div>
+		<?php
+	}
+
+	/** @param array{image: int, slot: string, caption: string, element: string} $row */
+	private function photo_card( string $id, int $limit, bool $elements, string $n, array $row ): void {
+		$base    = 'ohayo[' . $id . '][' . $n . ']';
+		$chosen  = $row['image'] ? wp_get_attachment_image_url( $row['image'], 'medium' ) : '';
+		$default = '' !== $row['slot'] ? Defaults::image( $row['slot'] ) : null;
+		$shown   = $chosen ? $chosen : ( $default ? $default['src'] : '' );
+		?>
+		<div class="oc-slot" data-row draggable="true">
+			<div class="oc-slot__thumb">
+				<span class="oc-slot__n" data-n><?php echo '__n__' === $n ? '' : (int) $n + 1; ?></span>
+				<img src="<?php echo esc_url( (string) $shown ); ?>" alt="" draggable="false" <?php echo $shown ? '' : 'hidden'; ?> />
+				<span class="oc-slot__note"<?php echo ! $chosen && $default ? '' : ' hidden'; ?>><?php esc_html_e( 'foto padrão do site', 'ohayo-cap-connector' ); ?></span>
+				<span class="oc-slot__busy" hidden></span>
+			</div>
+			<input type="hidden" name="<?php echo esc_attr( $base . '[image]' ); ?>" data-k="image" value="<?php echo esc_attr( (string) $row['image'] ); ?>" />
+			<input type="hidden" name="<?php echo esc_attr( $base . '[slot]' ); ?>" data-k="slot" value="<?php echo esc_attr( $row['slot'] ); ?>" />
+			<input type="text" name="<?php echo esc_attr( $base . '[caption]' ); ?>" data-k="caption" value="<?php echo esc_attr( $row['caption'] ); ?>"<?php echo $limit ? ' maxlength="' . (int) $limit . '"' : ''; ?> placeholder="<?php esc_attr_e( 'Legenda', 'ohayo-cap-connector' ); ?>" aria-label="<?php esc_attr_e( 'Legenda da foto', 'ohayo-cap-connector' ); ?>" />
+			<?php if ( $elements ) : ?>
+				<select name="<?php echo esc_attr( $base . '[element]' ); ?>" data-k="element" aria-label="<?php esc_attr_e( 'Desenho por cima da foto', 'ohayo-cap-connector' ); ?>">
+					<?php foreach ( array( 'water' => __( 'Água · dragão', 'ohayo-cap-connector' ), 'fire' => __( 'Fogo · anel', 'ohayo-cap-connector' ), 'wind' => __( 'Vento · cortes', 'ohayo-cap-connector' ) ) as $key => $label ) : ?>
+						<option value="<?php echo esc_attr( $key ); ?>" <?php selected( $row['element'], $key ); ?>><?php echo esc_html( $label ); ?></option>
+					<?php endforeach; ?>
+				</select>
+			<?php endif; ?>
+			<div class="oc-slot__actions">
+				<button type="button" class="button button-small" data-slot-pick><?php esc_html_e( 'Trocar', 'ohayo-cap-connector' ); ?></button>
+				<span class="oc-slot__move">
+					<button type="button" class="button button-small" data-rep-up aria-label="<?php esc_attr_e( 'Mover para trás', 'ohayo-cap-connector' ); ?>">←</button>
+					<button type="button" class="button button-small" data-rep-down aria-label="<?php esc_attr_e( 'Mover para frente', 'ohayo-cap-connector' ); ?>">→</button>
+				</span>
+				<button type="button" class="button-link oc-rep__icon oc-rep__del" data-rep-del aria-label="<?php esc_attr_e( 'Excluir foto', 'ohayo-cap-connector' ); ?>" title="<?php esc_attr_e( 'Excluir', 'ohayo-cap-connector' ); ?>"><span class="dashicons dashicons-trash" aria-hidden="true"></span></button>
+			</div>
+		</div>
 		<?php
 	}
 
@@ -335,15 +404,76 @@ class SettingsPage {
 		echo '</select>';
 	}
 
-	private function links_to_text( mixed $links ): string {
-		if ( ! is_array( $links ) ) {
-			return (string) $links;
+	/**
+	 * A link list as rows, from the saved array, the rows of a rejected draft or the text of an older form.
+	 *
+	 * @return array<int, array{label: string, href: string, store: bool}>
+	 */
+	private function link_list( mixed $links ): array {
+		$rows = array();
+		if ( is_array( $links ) ) {
+			foreach ( $links as $link ) {
+				if ( is_array( $link ) ) {
+					$rows[] = array(
+						'label' => (string) ( $link['label'] ?? '' ),
+						'href'  => (string) ( $link['href'] ?? '' ),
+						'store' => ! empty( $link['store'] ),
+					);
+				}
+			}
+			return $rows;
 		}
-		$lines = array();
-		foreach ( $links as $link ) {
-			$lines[] = is_array( $link ) ? trim( $link['label'] . ' | ' . $link['href'] . ( ! empty( $link['store'] ) ? ' | loja' : '' ) ) : (string) $link;
+		foreach ( preg_split( '/\R/u', (string) $links ) ?: array() as $line ) {
+			$parts = array_map( 'trim', explode( '|', $line ) );
+			if ( '' !== $parts[0] ) {
+				$rows[] = array(
+					'label' => $parts[0],
+					'href'  => $parts[1] ?? '',
+					'store' => isset( $parts[2] ) && 'loja' === strtolower( $parts[2] ),
+				);
+			}
 		}
-		return implode( "\n", $lines );
+		return $rows;
+	}
+
+	/**
+	 * A photo list as rows, from the saved array or the rows of a rejected draft.
+	 *
+	 * @return array<int, array{image: int, slot: string, caption: string, element: string}>
+	 */
+	private function photo_list( mixed $items ): array {
+		$rows = array();
+		foreach ( is_array( $items ) ? $items : array() as $item ) {
+			if ( is_array( $item ) ) {
+				$rows[] = array(
+					'image'   => absint( $item['image'] ?? 0 ),
+					'slot'    => sanitize_key( (string) ( $item['slot'] ?? '' ) ),
+					'caption' => (string) ( $item['caption'] ?? '' ),
+					'element' => sanitize_key( (string) ( $item['element'] ?? '' ) ),
+				);
+			}
+		}
+		return $rows;
+	}
+
+	/**
+	 * The photos of a list as the sketch shows them (the chosen attachment, or the bundled photo of its slot).
+	 *
+	 * @param array<string, mixed> $v
+	 * @return array<int, array{src: string, caption: string}>
+	 */
+	private function sketch_photos( array $v, string $id ): array {
+		$out = array();
+		foreach ( $this->photo_list( $v[ $id ] ?? Schema::fields()[ $id ]['default'] ) as $row ) {
+			$image = Images::resolve( $row['image'], $row['slot'] );
+			if ( $image ) {
+				$out[] = array(
+					'src'     => (string) $image['src'],
+					'caption' => $row['caption'],
+				);
+			}
+		}
+		return $out;
 	}
 
 	private function has_preview( string $group ): bool {
@@ -397,7 +527,7 @@ class SettingsPage {
 	/** The black header bar every channel of the landing shows on top. */
 	private function sketch_header(): string {
 		return sprintf(
-			'<div class="oc-hd"><img src="%1$s" alt="" /><span class="oc-hd__store">%2$s <i>↗</i></span></div>',
+			'<div class="oc-hd"><img src="%1$s" alt="" /><span class="oc-hd__store"><span data-bind="header_store_label">%2$s</span> <i>↗</i></span></div>',
 			esc_url( Branding::asset_url( Branding::WORDMARK ) ),
 			esc_html__( 'Loja Cap Oniguiri', 'ohayo-cap-connector' )
 		);
@@ -528,17 +658,14 @@ class SettingsPage {
 				<?php echo $this->channel( 3 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				<?php echo $this->lower_third( $this->bound( $v, 'protag_title' ), 2 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				<?php echo $this->bound( $v, 'protag_lead', 'h4', 'oc-heading' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
-				<div class="oc-frames">
-					<?php foreach ( array( 'water', 'fire', 'wind' ) as $element ) : ?>
-						<figure>
-							<?php echo $this->photo( $v, "protag_{$element}_image", "protag_$element" ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
-							<?php echo $this->bound( $v, "protag_{$element}_caption", 'figcaption', 'oc-label' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
-						</figure>
+				<div class="oc-frames" data-bind-photos="protag_items">
+					<?php foreach ( $this->sketch_photos( $v, 'protag_items' ) as $photo ) : ?>
+						<figure><img src="<?php echo esc_url( $photo['src'] ); ?>" alt="" /><figcaption class="oc-label"><?php echo esc_html( $photo['caption'] ); ?></figcaption></figure>
 					<?php endforeach; ?>
 				</div>
 			</div>
 		</div>
-		<p class="description"><?php esc_html_e( 'As fotos passam de lado, como no celular. Em cada uma, o desenho (dragão, anel de fogo, cortes de vento) é feito em cima pelo site e não muda.', 'ohayo-cap-connector' ); ?></p>
+		<p class="description"><?php esc_html_e( 'As fotos passam de lado, como no celular; no computador ficam lado a lado (até 3 por linha). Em cada uma, o desenho escolhido (dragão, anel de fogo, cortes de vento) é feito em cima pelo site.', 'ohayo-cap-connector' ); ?></p>
 		<?php
 	}
 
@@ -570,16 +697,16 @@ class SettingsPage {
 				<?php echo $this->channel( 5 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				<?php echo $this->lower_third( $this->bound( $v, 'galera_title' ), 4 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				<?php echo $this->bound( $v, 'galera_lead', 'h4', 'oc-heading' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
-				<div class="oc-snaps">
-					<?php for ( $n = 1; $n <= 4; $n++ ) : ?>
-						<figure class="oc-polaroid" data-snap="<?php echo (int) $n; ?>"><?php echo $this->photo( $v, "galera_snap_{$n}_image", "snap_$n" ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php echo $this->bound( $v, "galera_snap_{$n}_caption", 'figcaption', 'oc-label oc-label--ink' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></figure>
-					<?php endfor; ?>
+				<div class="oc-snaps" data-bind-photos="galera_items" data-limit="4" data-item-class="oc-polaroid" data-caption-class="oc-label oc-label--ink">
+					<?php foreach ( array_slice( $this->sketch_photos( $v, 'galera_items' ), 0, 4 ) as $photo ) : ?>
+						<figure class="oc-polaroid"><img src="<?php echo esc_url( $photo['src'] ); ?>" alt="" /><figcaption class="oc-label oc-label--ink"><?php echo esc_html( $photo['caption'] ); ?></figcaption></figure>
+					<?php endforeach; ?>
 				</div>
-				<p class="oc-pager"><span class="oc-pager__btn">‹</span><span class="oc-label oc-label--ink" data-bind-pages="galera">1 / 2</span><span class="oc-pager__btn">›</span></p>
+				<p class="oc-pager"><span class="oc-pager__btn">‹</span><span class="oc-label oc-label--ink" data-bind-pages="galera_items"><?php echo esc_html( '1 / ' . max( 1, (int) ceil( count( $this->sketch_photos( $v, 'galera_items' ) ) / 4 ) ) ); ?></span><span class="oc-pager__btn">›</span></p>
 				<p class="oc-ugc"><?php echo $this->bound( $v, 'galera_hashtag', 'span', 'oc-chip' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php echo $this->bound( $v, 'galera_ugc_text', 'span', 'oc-body oc-body--ink' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></p>
 			</div>
 		</div>
-		<p class="description"><?php esc_html_e( 'A primeira página do carrossel (fotos 1 a 4). As fotos 5 a 8 vêm na segunda; uma foto sem legenda sai do carrossel.', 'ohayo-cap-connector' ); ?></p>
+		<p class="description"><?php esc_html_e( 'A primeira página do carrossel (fotos 1 a 4); as outras vêm nas páginas seguintes, de 4 em 4. Com menos de 4 fotos, elas ficam centralizadas.', 'ohayo-cap-connector' ); ?></p>
 		<?php
 	}
 
@@ -653,15 +780,26 @@ class SettingsPage {
 					<?php endfor; ?>
 				</div>
 			</div>
+		</div>
+		<p class="description"><?php esc_html_e( 'A seção da marca irmã fica sobre fundo preto. O rodapé está na aba 10.', 'ohayo-cap-connector' ); ?></p>
+		<?php
+	}
+
+	/** @param array<string, mixed> $v */
+	private function preview_cabecalho( array $v ): void {
+		?>
+		<div class="oc-screen oc-night" aria-hidden="true">
+			<div class="oc-hd oc-hd--nav"><img src="<?php echo esc_url( Branding::asset_url( Branding::WORDMARK ) ); ?>" alt="" /><span class="oc-hd__nav" data-bind-links="header_nav"></span><span class="oc-hd__store"><span data-bind="header_store_label"><?php echo esc_html( $this->text( $v, 'header_store_label' ) ); ?></span> <i>↗</i></span></div>
+			<p class="oc-sketch-gap"><?php esc_html_e( '… a página …', 'ohayo-cap-connector' ); ?></p>
 			<div class="oc-sec oc-footer">
-				<?php echo $this->channel( 9 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				<span class="oc-face oc-face--lg"><img src="<?php echo esc_url( Branding::asset_url( Branding::MENU_ICON ) ); ?>" alt="" /></span>
 				<?php echo $this->bound( $v, 'footer_sign', 'h4', 'oc-heading' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				<p class="oc-links" data-bind-links="footer_links"></p>
 				<?php echo $this->bound( $v, 'footer_tagline', 'p', 'oc-label' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 			</div>
+			<p class="oc-credit"><?php esc_html_e( 'desenvolvido por DevButter', 'ohayo-cap-connector' ); ?></p>
 		</div>
-		<p class="description"><?php esc_html_e( 'A seção da marca irmã e o rodapé ficam sobre fundo preto. O crédito da DevButter no fim da página é fixo.', 'ohayo-cap-connector' ); ?></p>
+		<p class="description"><?php esc_html_e( 'O cabeçalho fica no topo de todos os canais; no celular os links somem e fica só o logo e o botão da loja. O logo e o crédito da DevButter são fixos.', 'ohayo-cap-connector' ); ?></p>
 		<?php
 	}
 
