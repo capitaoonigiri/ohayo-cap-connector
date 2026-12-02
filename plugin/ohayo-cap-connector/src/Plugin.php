@@ -12,7 +12,9 @@ namespace OhayoCap;
 use OhayoCap\Admin\Branding;
 use OhayoCap\Admin\PollPage;
 use OhayoCap\Admin\SettingsPage;
+use OhayoCap\Admin\SignupsPage;
 use OhayoCap\Api\Router;
+use OhayoCap\Api\SignupsRoute;
 use OhayoCap\Core\Cache;
 use OhayoCap\Core\Logger;
 use OhayoCap\Landing\Revalidate;
@@ -22,6 +24,9 @@ use OhayoCap\Poll\Schema as PollSchema;
 use OhayoCap\Poll\Service as PollService;
 use OhayoCap\Settings\Repository;
 use OhayoCap\Settings\Service;
+use OhayoCap\Signups\Repository as SignupsRepository;
+use OhayoCap\Signups\Schema as SignupsSchema;
+use OhayoCap\Signups\Service as SignupsService;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -57,6 +62,13 @@ final class Plugin {
 		( new Revalidate( $logger ) )->register_hooks();
 		( new Router( $landing, $repository, $poll ) )->register_hooks();
 		( new SettingsPage( $service, $repository ) )->register_hooks();
+
+		// Sign-ups: the table is created on activation, and on any request after an update (dbDelta is idempotent).
+		SignupsSchema::maybe_upgrade();
+		$signups_repository = new SignupsRepository();
+		( new SignupsRoute( new SignupsService( $signups_repository ), $logger ) )->register_hooks();
+		( new SignupsPage( $signups_repository ) )->register_hooks();
+
 		( new PollPage( $poll_repository ) )->register_hooks();
 	}
 

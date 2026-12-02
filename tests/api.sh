@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# HTTP checks for the public API (DVB-510): CORS, caching and read-only behaviour against the running site.
+# HTTP checks for the public API (DVB-510): CORS, caching and read-only behaviour of the landing, plus the sign-up
+# endpoint (DVB-727): only the secret opens it.
 # Run with `make test-api` (needs `make up` + `make setup`; the allowed origins are seeded by setup).
-#   BASE=http://localhost:8085 ALLOWED=http://localhost:3000 tests/api.sh
+#   BASE=http://localhost:8085 ALLOWED=http://localhost:3000 [SIGNUP_SECRET=…] tests/api.sh
+# SIGNUP_SECRET is OHAYO_SIGNUP_SECRET (or OHAYO_REVALIDATE_SECRET) of wp-config.php; without it the accepted-request checks are skipped.
 set -u
 
 BASE="${BASE:-http://localhost:8085}"
@@ -38,6 +40,19 @@ POLL="$BASE/wp-json/ohayo/v1/poll"
 check "poll: POST without the secret is 401 (or 503 when not configured)" "code=\$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{\"visitorId\":\"00000000-0000-4000-8000-000000000000\",\"answer\":\"yes\"}' '$POLL'); [ \"\$code\" = 401 ] || [ \"\$code\" = 503 ]"
 check "poll: POST with a wrong secret is refused" "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'x-ohayo-secret: wrong' -H 'content-type: application/json' -d '{}' '$POLL')\" -ge 400 ]"
 check "poll: GET is refused (write only)" "[ \"\$(curl -s -o /dev/null -w '%{http_code}' '$POLL')\" -ge 400 ]"
+
+SIGNUPS="$BASE/wp-json/ohayo/v1/signups"
+post() { curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' "$@"; }
+check "signups: no secret is refused" "[ \"\$(post -d '{\"contact\":\"api@example.com\",\"type\":\"email\"}' '$SIGNUPS')\" -ge 401 ]"
+check "signups: a wrong secret is 401" "[ \"\$(post -H 'x-ohayo-secret: wrong' -d '{\"contact\":\"api@example.com\",\"type\":\"email\"}' '$SIGNUPS')\" = 401 ]"
+check "signups: GET is not served" "[ \"\$(curl -s -o /dev/null -w '%{http_code}' '$SIGNUPS')\" -ge 400 ]"
+if [ -n "${SIGNUP_SECRET:-}" ]; then
+	stamp="$(date +%s)"
+	check "signups: a valid e-mail is stored (201), then is a duplicate (200)" "[ \"\$(post -H 'x-ohayo-secret: $SIGNUP_SECRET' -d '{\"contact\":\"api-$stamp@example.com\",\"type\":\"email\"}' '$SIGNUPS')\" = 201 ] && [ \"\$(post -H 'x-ohayo-secret: $SIGNUP_SECRET' -d '{\"contact\":\"API-$stamp@example.com\",\"type\":\"email\"}' '$SIGNUPS')\" = 200 ]"
+	check "signups: an invalid phone is 400" "[ \"\$(post -H 'x-ohayo-secret: $SIGNUP_SECRET' -d '{\"contact\":\"123\",\"type\":\"phone\"}' '$SIGNUPS')\" = 400 ]"
+else
+	echo "SKIP signups: accepted-request checks (set SIGNUP_SECRET)"
+fi
 
 echo
 if [ "$fail" -gt 0 ]; then echo "$fail failed"; exit 1; fi

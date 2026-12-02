@@ -14,6 +14,10 @@ delete_option( 'ohayo_cap_cache_version' );
 delete_option( 'ohayo_cap_updated_at' );
 delete_option( 'ohayo_cap_poll_db_version' );
 
+// The sign-ups table (personal data) goes with the plugin.
+require_once __DIR__ . '/src/Signups/Schema.php';
+\OhayoCap\Signups\Schema::drop();
+
 // Cached payloads are transients named ohayo_cap_v{cache version}_… and form drafts ohayo_cap_draft_{user}: the name
 // carries a counter, so they are removed by prefix (a transient and its timeout are two rows).
 global $wpdb;
