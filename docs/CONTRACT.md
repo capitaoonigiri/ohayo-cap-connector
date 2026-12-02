@@ -11,10 +11,11 @@ Frontend side of this contract: `ohayo_frontend` `docs/cms/SPEC.md` and `src/cms
 | Method | Path | Auth | Returns |
 |---|---|---|---|
 | GET | `/wp-json/ohayo/v1/landing` | public, read-only | the landing payload below |
+| POST | `/wp-json/ohayo/v1/poll` | shared secret, header `x-ohayo-secret` | the splash poll answer (additive, see [Poll answers](#poll-answers)) |
 
 One endpoint, one request per page. The four paths in the first draft of DVB-510 (`/content`, `/products`, `/links`,
 `/sister-brand`) are **not** served: the landing never calls them, and the frontend spec asks for a single payload.
-Write methods answer 404.
+Write methods on `/landing` answer 404. The only write endpoint is `/poll` below.
 
 ### Response headers
 
@@ -131,6 +132,46 @@ above the tabs, every tab with something to edit shows a sketch of its section n
 and marks the field in focus, and the image fields show the site's own photo until another is chosen. Field ids never change
 when a field moves between tabs: they are the keys of the saved option.
 
+## Poll answers
+
+The splash final frame asks "Já conhece a Ohayo?". The landing's **server** (a Next.js route handler, never the browser)
+posts the answer here. Additive: the `landing` payload is unchanged.
+
+`POST /wp-json/ohayo/v1/poll`, header `x-ohayo-secret`, JSON body:
+
+```json
+{ "visitorId": "0b1e…-uuid-v4", "answer": "yes", "country": "BR", "region": "SP", "city": "São Paulo", "source": "landing" }
+```
+
+| Field | Rule |
+|---|---|
+| `visitorId` | required, UUID. Random id kept in the visitor's first-party cookie, no personal data |
+| `answer` | required, `yes` or `no` |
+| `country` | optional, ISO 3166-1 alpha-2 (anything else is stored empty) |
+| `region`, `city` | optional plain text, ≤ 80 / 120 chars, tags and control characters removed |
+| `source` | optional, ≤ 40 chars, default `landing` |
+
+| Status | Meaning |
+|---|---|
+| `201` `{"status":"recorded"}` | stored |
+| `200` `{"status":"duplicate"}` | this visitor already answered: nothing changes, the **first answer stays** |
+| `400` | invalid payload (`data.fields` lists the fields) |
+| `401` | missing or wrong secret |
+| `503` | `OHAYO_POLL_SECRET` is not set in `wp-config.php` |
+
+```php
+define( 'OHAYO_POLL_SECRET', '…32+ random characters, same value as the Next.js app (OHAYO_POLL_SECRET)…' );
+```
+
+Storage: custom table `{prefix}ohayo_poll_answers` (`id, visitor_id UNIQUE, answer, country, region, city, created_at UTC,
+source`), created with `dbDelta` when `ohayo_cap_poll_db_version` is older (so the plugin writes to the database on the
+first request after an update, not on install) and dropped on uninstall. The IP address and the user agent are **not**
+stored. Place data is whatever the hosting reports (the landing reads `x-vercel-ip-*` or Cloudflare headers): city level at
+best, empty on a local run.
+
+Admin: **Ohayo > Enquete** shows totals and percentages, a breakdown by country, state and city, the latest answers, a date
+filter and a CSV export (UTF-8 BOM, nonce and `manage_woocommerce` checked, cells starting with `= + - @` get a leading `'`).
+
 ## Revalidate ping (optional)
 
 After a settings save the plugin can tell the landing to drop its cached copy, so an edit shows on the next visit
@@ -148,6 +189,6 @@ Only a save that changes the settings pings.
 ## Checks
 
 - `make test`: smoke tests (settings, payload, REST, revalidate ping) inside the container.
-- `make test-api`: HTTP checks against the running site (CORS, cache headers, 304, read-only).
+- `make test-api`: HTTP checks against the running site (CORS, cache headers, 304, read-only landing, poll endpoint refuses without the secret).
 - The live payload of a fresh install passes the frontend's own `buildLanding()` with `source: cms` and no issue, and every
   text, tone, count, image file, alt and size equals the frontend's static fallback (the site today).

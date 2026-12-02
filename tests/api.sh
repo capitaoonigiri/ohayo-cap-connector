@@ -33,7 +33,11 @@ check "foreign origin: no credentials header" "! printf '%s' \"\$foreign\" | gre
 check "no Origin: no Allow-Origin" "! printf '%s' \"\$plain\" | grep -qi 'access-control-allow-origin'"
 check "preflight from the allowed origin" "printf '%s' \"\$preflight\" | grep -qi '^access-control-allow-origin: $ALLOWED'"
 check "preflight from a foreign origin: no Allow-Origin" "! printf '%s' \"\$foreign_preflight\" | grep -qi 'access-control-allow-origin'"
-check "POST is refused" "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST '$URL')\" -ge 400 ]"
+check "POST on the landing is refused (the landing stays read-only)" "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST '$URL')\" -ge 400 ]"
+POLL="$BASE/wp-json/ohayo/v1/poll"
+check "poll: POST without the secret is 401 (or 503 when not configured)" "code=\$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{\"visitorId\":\"00000000-0000-4000-8000-000000000000\",\"answer\":\"yes\"}' '$POLL'); [ \"\$code\" = 401 ] || [ \"\$code\" = 503 ]"
+check "poll: POST with a wrong secret is refused" "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'x-ohayo-secret: wrong' -H 'content-type: application/json' -d '{}' '$POLL')\" -ge 400 ]"
+check "poll: GET is refused (write only)" "[ \"\$(curl -s -o /dev/null -w '%{http_code}' '$POLL')\" -ge 400 ]"
 
 echo
 if [ "$fail" -gt 0 ]; then echo "$fail failed"; exit 1; fi

@@ -10,12 +10,16 @@ declare(strict_types=1);
 namespace OhayoCap;
 
 use OhayoCap\Admin\Branding;
+use OhayoCap\Admin\PollPage;
 use OhayoCap\Admin\SettingsPage;
 use OhayoCap\Api\Router;
 use OhayoCap\Core\Cache;
 use OhayoCap\Core\Logger;
 use OhayoCap\Landing\Revalidate;
 use OhayoCap\Landing\Service as LandingService;
+use OhayoCap\Poll\Repository as PollRepository;
+use OhayoCap\Poll\Schema as PollSchema;
+use OhayoCap\Poll\Service as PollService;
 use OhayoCap\Settings\Repository;
 use OhayoCap\Settings\Service;
 
@@ -44,11 +48,16 @@ final class Plugin {
 
 		$landing = new LandingService( $repository, $cache );
 
+		PollSchema::maybe_install();
+		$poll_repository = new PollRepository();
+		$poll            = new PollService( $poll_repository, $logger );
+
 		$cache->register_hooks();
 		$landing->register_hooks();
 		( new Revalidate( $logger ) )->register_hooks();
-		( new Router( $landing, $repository ) )->register_hooks();
+		( new Router( $landing, $repository, $poll ) )->register_hooks();
 		( new SettingsPage( $service, $repository ) )->register_hooks();
+		( new PollPage( $poll_repository ) )->register_hooks();
 	}
 
 	public static function woocommerce_missing_notice(): void {
