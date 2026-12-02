@@ -148,8 +148,9 @@ if ( ! defined( 'OHAYO_NEXT_URL' ) ) {
 }
 $sent = array();
 $ping( 'Com constantes.' );
-$check( 'revalidate: POST /api/revalidate with the landing tag', 1 === count( $sent ) && 'https://landing.test/api/revalidate' === $sent[0]['url'] && 'POST' === $sent[0]['args']['method'] && false === $sent[0]['args']['blocking'] );
-$check( 'revalidate: secret header and body', 'smoke-secret-smoke-secret-smoke-secret' === ( $sent[0]['args']['headers']['x-ohayo-secret'] ?? '' ) && array( 'tags' => array( 'landing' ) ) === json_decode( $sent[0]['args']['body'], true ) );
+// A dev wp-config may already define the constants (e.g. a local Next.js): expect the values in effect.
+$check( 'revalidate: POST /api/revalidate with the landing tag', 1 === count( $sent ) && untrailingslashit( (string) OHAYO_NEXT_URL ) . '/api/revalidate' === $sent[0]['url'] && 'POST' === $sent[0]['args']['method'] && false === $sent[0]['args']['blocking'] );
+$check( 'revalidate: secret header and body', (string) OHAYO_REVALIDATE_SECRET === ( $sent[0]['args']['headers']['x-ohayo-secret'] ?? '' ) && array( 'tags' => array( 'landing' ) ) === json_decode( $sent[0]['args']['body'] ?? '', true ) );
 $sent = array();
 $service->save( array_merge( $changed, array( 'hero_body' => 'Com constantes.' ) ) );
 $check( 'revalidate: an unchanged save does not ping', array() === $sent );

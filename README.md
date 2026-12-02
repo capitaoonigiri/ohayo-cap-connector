@@ -40,8 +40,9 @@ one top-level folder, `ohayo-cap-connector/`, which is what WordPress expects, a
 checksum, so the checksum identifies a version. `make verify-build` unpacks the archive inside the WordPress container, lints
 every PHP file with PHP 8.2.36 (the minimum the plugin supports) and reads the header the way WordPress does.
 
-To release: bump `Version:` and `OHAYO_CAP_VERSION` together, `make test test-api build verify-build`, then install the zip in
-the CAP site (Plugins > Add New > Upload). Tags and GitHub releases are made by hand.
+To release: bump `Version:` and `OHAYO_CAP_VERSION` together, `make test setup test-api build verify-build` (`make test`
+ends with the uninstall check, which wipes the settings; `setup` seeds the allowed origins back for `test-api`), then install
+the zip in the CAP site (Plugins > Add New > Upload > Replace current with uploaded). Tags and GitHub releases are made by hand.
 
 ## Plugin (P0)
 
