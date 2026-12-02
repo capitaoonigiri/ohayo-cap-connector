@@ -6,7 +6,11 @@
 
 use OhayoCap\Core\Cache;
 use OhayoCap\Core\Logger;
+use OhayoCap\Admin\PollPage;
 use OhayoCap\Landing\Service as LandingService;
+use OhayoCap\Poll\Repository as PollRepository;
+use OhayoCap\Poll\Schema as PollSchema;
+use OhayoCap\Poll\Service as PollService;
 use OhayoCap\Settings\Defaults;
 use OhayoCap\Settings\Repository;
 use OhayoCap\Settings\Schema;
@@ -308,6 +312,76 @@ if ( $empty_id ) {
 	wp_delete_term( $empty_id, 'product_cat' );
 }
 
+// Poll (the splash question "Já conhece a Ohayo?"): table, write endpoint, aggregation, CSV.
+global $wpdb;
+PollSchema::maybe_install();
+$poll_table = PollSchema::table();
+$wpdb->query( "DELETE FROM {$poll_table}" );
+$poll_repo = new PollRepository();
+$poll      = new PollService( $poll_repo, $logger );
+if ( ! defined( 'OHAYO_POLL_SECRET' ) ) {
+	define( 'OHAYO_POLL_SECRET', 'smoke-test-secret-smoke-test-secret' );
+}
+$poll_secret = $poll->secret();
+$post_poll   = static function ( ?array $body, ?string $secret ) {
+	$request = new WP_REST_Request( 'POST', '/ohayo/v1/poll' );
+	$request->set_header( 'content-type', 'application/json' );
+	if ( null !== $secret ) {
+		$request->set_header( 'x-ohayo-secret', $secret );
+	}
+	if ( null !== $body ) {
+		$request->set_body( wp_json_encode( $body ) );
+	}
+	return rest_do_request( $request );
+};
+$uuid = static fn( int $n ): string => sprintf( '00000000-0000-4000-8000-%012d', $n );
+
+$check( 'poll: the table exists and the schema version is stored', $poll_table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $poll_table ) ) && PollSchema::VERSION === get_option( PollSchema::VERSION_OPTION ) );
+$check( 'poll: no secret is 401', 401 === $post_poll( array( 'visitorId' => $uuid( 1 ), 'answer' => 'yes' ), null )->get_status() );
+$check( 'poll: wrong secret is 401', 401 === $post_poll( array( 'visitorId' => $uuid( 1 ), 'answer' => 'yes' ), 'nope' )->get_status() );
+$check( 'poll: a wrong secret wrote nothing', 0 === (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$poll_table}" ) );
+
+$ok = $post_poll( array( 'visitorId' => $uuid( 1 ), 'answer' => 'yes', 'country' => 'br', 'region' => 'SP', 'city' => 'São Paulo' ), $poll_secret );
+$check( 'poll: a valid answer is 201 and recorded', 201 === $ok->get_status() && 'recorded' === $ok->get_data()['status'] );
+$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$poll_table} WHERE visitor_id = %s", $uuid( 1 ) ), ARRAY_A );
+$check( 'poll: the row has answer, upper-cased country, region and city, no IP column', 'yes' === $row['answer'] && 'BR' === $row['country'] && 'SP' === $row['region'] && 'São Paulo' === $row['city'] && 'landing' === $row['source'] && ! array_key_exists( 'ip', $row ) );
+
+$dup = $post_poll( array( 'visitorId' => $uuid( 1 ), 'answer' => 'no', 'country' => 'US' ), $poll_secret );
+$check( 'poll: the same visitor again is 200 duplicate and does not change the first answer', 200 === $dup->get_status() && 'duplicate' === $dup->get_data()['status'] && 1 === (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$poll_table}" ) && 'yes' === $wpdb->get_var( $wpdb->prepare( "SELECT answer FROM {$poll_table} WHERE visitor_id = %s", $uuid( 1 ) ) ) );
+
+foreach ( array(
+	'answer is not yes/no' => array( 'visitorId' => $uuid( 2 ), 'answer' => 'maybe' ),
+	'answer missing'       => array( 'visitorId' => $uuid( 2 ) ),
+	'visitor is not a UUID' => array( 'visitorId' => 'not-a-uuid', 'answer' => 'yes' ),
+	'visitor missing'      => array( 'answer' => 'yes' ),
+	'answer is an array'   => array( 'visitorId' => $uuid( 2 ), 'answer' => array( 'yes' ) ),
+) as $label => $body ) {
+	$check( "poll: invalid payload ($label) is 400", 400 === $post_poll( $body, $poll_secret )->get_status() );
+}
+$check( 'poll: a body that is not JSON is 400', 400 === $post_poll( null, $poll_secret )->get_status() );
+$check( 'poll: the invalid ones wrote nothing', 1 === (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$poll_table}" ) );
+
+$post_poll( array( 'visitorId' => $uuid( 2 ), 'answer' => 'no', 'country' => 'BR', 'region' => 'SP', 'city' => 'São Paulo' ), $poll_secret );
+$post_poll( array( 'visitorId' => $uuid( 3 ), 'answer' => 'yes', 'country' => 'BR', 'region' => 'RJ', 'city' => 'Niterói' ), $poll_secret );
+$post_poll( array( 'visitorId' => $uuid( 4 ), 'answer' => 'yes', 'country' => 'PT', 'region' => '11', 'city' => '<b>=HYPERLINK("x")</b>' ), $poll_secret );
+$post_poll( array( 'visitorId' => $uuid( 5 ), 'answer' => 'no' ), $poll_secret );
+$check( 'poll: totals', array( 'yes' => 3, 'no' => 2, 'total' => 5 ) === $poll_repo->totals() );
+$by_country = array_column( $poll_repo->by_place( 'country' ), null, 'country' );
+$check( 'poll: aggregation by country (BR 3 = 2 yes + 1 no, PT 1, unknown 1)', 3 === $by_country['BR']['total'] && 2 === $by_country['BR']['yes'] && 1 === $by_country['BR']['no'] && 1 === $by_country['PT']['total'] && 1 === $by_country['']['total'] );
+$by_region = array_column( $poll_repo->by_place( 'region' ), null, 'region' );
+$check( 'poll: aggregation by state', 2 === $by_region['SP']['total'] && 1 === $by_region['RJ']['total'] );
+$by_city = array_column( $poll_repo->by_place( 'city' ), null, 'city' );
+$check( 'poll: aggregation by city, biggest first', 2 === $by_city['São Paulo']['total'] && 'São Paulo' === $poll_repo->by_place( 'city' )[0]['city'] );
+$check( 'poll: tags are stripped from a city', isset( $by_city['=HYPERLINK("x")'] ) );
+$check( 'poll: a date range with no rows gives zero', 0 === $poll_repo->totals( '2000-01-01 00:00:00', '2000-01-02 00:00:00' )['total'] && 5 === $poll_repo->totals( '2000-01-01 00:00:00', '2999-01-01 00:00:00' )['total'] );
+$range = ( new PollPage( $poll_repo ) )->range( '2026-12-01', '2026-12-01' );
+$check( 'poll: the date filter makes a one-day window and ignores junk', '2026-12-01' === $range['from_input'] && 86400 === strtotime( $range['to'] ) - strtotime( $range['from'] ) && '' === ( new PollPage( $poll_repo ) )->range( 'x', '2026-02-31' )['from'] );
+
+$csv = PollPage::csv( $poll_repo->recent( '', '', 100 ) );
+$check( 'poll csv: UTF-8 BOM, header and one line per answer', 0 === strpos( $csv, "\xEF\xBB\xBFdata_hora,resposta,pais,estado,cidade,origem,visitor_id" ) && 6 === count( array_filter( explode( "\n", $csv ) ) ) );
+$check( 'poll csv: accents survive and answers read Sim/Não', false !== strpos( $csv, 'São Paulo' ) && false !== strpos( $csv, ',Sim,' ) && false !== strpos( $csv, ',Não,' ) );
+$check( 'poll csv: formulas are neutralised', false !== strpos( $csv, "'=HYPERLINK" ) && "'=1+1" === PollPage::cell( '=1+1' ) && "'@SUM(A1)" === PollPage::cell( '@SUM(A1)' ) && "'-2" === PollPage::cell( '-2' ) && "'+3" === PollPage::cell( '+3' ) && 'São Paulo' === PollPage::cell( 'São Paulo' ) );
+
 // Release (DVB-712): the version is the same in the header and in the constant, and uninstall removes what the plugin wrote.
 $headerData = get_plugin_data( OHAYO_CAP_FILE, false, false );
 $check( 'release: the plugin header version equals OHAYO_CAP_VERSION', '' !== $headerData['Version'] && OHAYO_CAP_VERSION === $headerData['Version'] );
@@ -327,6 +401,9 @@ $check( 'uninstall: the settings, the cache counter and the updated-at stamp are
 $check( 'uninstall: the cached payload and the form draft are gone, whatever the cache version', false === get_transient( 'ohayo_cap_v' . $cache->version() . '_landing' ) && false === get_transient( 'ohayo_cap_draft_999' ) );
 $check( 'uninstall: another plugin\'s transient is left alone', 'keep' === get_transient( 'someone_elses_transient' ) );
 delete_transient( 'someone_elses_transient' );
+$check( 'uninstall: the poll answers table and its version are gone', null === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $poll_table ) ) && false === get_option( PollSchema::VERSION_OPTION ) );
+PollSchema::maybe_install(); // The plugin stays installed in this container: bring the table back.
+$check( 'poll: the table is created again when the version is missing', $poll_table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $poll_table ) ) );
 
 if ( null === $stored ) {
 	delete_option( Repository::OPTION );
