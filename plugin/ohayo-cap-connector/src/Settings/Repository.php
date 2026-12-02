@@ -23,8 +23,15 @@ class Repository {
 	 * @return array<string, mixed>
 	 */
 	public function all(): array {
-		$stored = get_option( self::OPTION, array() );
-		$stored = is_array( $stored ) ? array_intersect_key( $stored, Schema::fields() ) : array();
+		$raw    = get_option( self::OPTION, array() );
+		$stored = is_array( $raw ) ? array_intersect_key( $raw, Schema::fields() ) : array();
+		// Before the single title field the headline was two fields (one per line): join them so a saved title survives.
+		if ( is_array( $raw ) && ! isset( $stored['splash_title'] ) && ( isset( $raw['splash_title_1'] ) || isset( $raw['splash_title_2'] ) ) ) {
+			$joined = trim( (string) ( $raw['splash_title_1'] ?? '' ) . ' ' . (string) ( $raw['splash_title_2'] ?? '' ) );
+			if ( '' !== $joined ) {
+				$stored['splash_title'] = $joined;
+			}
+		}
 		foreach ( Schema::fields() as $id => $def ) {
 			if ( $def['required'] && array_key_exists( $id, $stored ) && in_array( $stored[ $id ], array( '', array(), null ), true ) ) {
 				unset( $stored[ $id ] );

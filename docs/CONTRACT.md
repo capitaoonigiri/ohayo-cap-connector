@@ -46,7 +46,7 @@ Sixteen keys: `version`, `updatedAt`, `settings`, `meta`, `ticker`, `splash`, `h
   "settings": { "storeUrl": "…", "playlistUrl": "", "playerEnabled": true, "instagramUrl": "" },
   "meta": { "title": "…", "description": "…", "ogImage": { "src": "…", "alt": "", "width": 1024, "height": 538 } },
   "ticker": ["…", "…"],
-  "splash": { "greeting": "…", "kicker": "…", "titleLines": ["…", "…"], "sub": "…", "bubble": "…",
+  "splash": { "greeting": "…", "kicker": "…", "title": "…", "titleSize": 100, "sub": "…", "bubble": "…",
               "poll": { "question": "…", "yes": "…", "no": "…" },
               "tags": [ { "label": "…", "tone": "drop" } ], "tiles": [ { "src": "…", "alt": "", "width": 300, "height": 400 } ] },
   "hero": { "kicker": "…", "title": "…", "figcaption": "…", "heading": "…", "body": "…", "ctaSignup": "…", "ctaStore": "…",

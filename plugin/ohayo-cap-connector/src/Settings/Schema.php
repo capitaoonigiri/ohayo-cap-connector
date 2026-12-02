@@ -22,6 +22,7 @@ final class Schema {
 	public const TYPE_TEXTAREA = 'textarea';
 	public const TYPE_URL      = 'url';
 	public const TYPE_BOOL     = 'bool';
+	public const TYPE_NUMBER   = 'number';
 	public const TYPE_LINES    = 'lines';
 	public const TYPE_LINKS    = 'links';
 	public const TYPE_CHIPS    = 'chips';
@@ -118,8 +119,8 @@ final class Schema {
 		// 1 · Splash, in the order the texts show on screen.
 		$f['splash_greeting']      = self::field( 'splash', self::TYPE_TEXT, __( 'Saudação', 'ohayo-cap-connector' ), array( 'default' => 'Bom dia, galera', 'required' => true, 'max' => 24, 'help' => __( 'A frase ao lado do equalizador.', 'ohayo-cap-connector' ) ) );
 		$f['splash_kicker']        = self::field( 'splash', self::TYPE_TEXT, __( 'Linha acima do título', 'ohayo-cap-connector' ), array( 'default' => 'Drop 03 · no ar', 'required' => true, 'max' => 32 ) );
-		$f['splash_title_1']       = self::field( 'splash', self::TYPE_TEXT, __( 'Título · linha 1', 'ohayo-cap-connector' ), array( 'default' => 'CHAMANDO', 'required' => true, 'max' => 12, 'help' => __( 'Cada linha do título entra animada, por isso são dois campos.', 'ohayo-cap-connector' ) ) );
-		$f['splash_title_2']       = self::field( 'splash', self::TYPE_TEXT, __( 'Título · linha 2', 'ohayo-cap-connector' ), array( 'default' => 'GALERA...', 'required' => true, 'max' => 12 ) );
+		$f['splash_title']         = self::field( 'splash', self::TYPE_TEXT, __( 'Título', 'ohayo-cap-connector' ), array( 'default' => 'CHAMANDO GALERA...', 'required' => true, 'max' => 40, 'help' => __( 'Um texto só: o título quebra em linhas sozinho, conforme o tamanho da tela, e cada palavra entra animada.', 'ohayo-cap-connector' ) ) );
+		$f['splash_title_size']    = self::field( 'splash', self::TYPE_NUMBER, __( 'Título · tamanho da fonte (%)', 'ohayo-cap-connector' ), array( 'default' => 100, 'required' => true, 'min' => 50, 'max' => 150, 'help' => __( '100 é o tamanho de hoje. Títulos longos pedem menos (por exemplo 70); de 50 a 150.', 'ohayo-cap-connector' ) ) );
 		$f['splash_sub']           = self::field( 'splash', self::TYPE_TEXT, __( 'Texto abaixo do título', 'ohayo-cap-connector' ), array( 'default' => 'Sozinho é uma letra. Junto é Ohayo.', 'required' => true, 'max' => 60 ) );
 		$f['splash_poll_question'] = self::field( 'splash', self::TYPE_TEXT, __( 'Chamada · pergunta', 'ohayo-cap-connector' ), array( 'default' => 'Já conhece a Ohayo?', 'required' => true, 'max' => 32, 'help' => __( 'A pergunta do quadro final da splash.', 'ohayo-cap-connector' ) ) );
 		$f['splash_poll_yes']      = self::field( 'splash', self::TYPE_TEXT, __( 'Chamada · botão "sim"', 'ohayo-cap-connector' ), array( 'default' => 'Sim', 'required' => true, 'max' => 16, 'help' => __( 'Leva o visitante para o Drop.', 'ohayo-cap-connector' ) ) );
@@ -324,6 +325,7 @@ final class Schema {
 				'live'          => true,
 				'default_image' => '',
 				'pattern'       => '',
+				'min'           => 0,
 			),
 			$extra
 		);

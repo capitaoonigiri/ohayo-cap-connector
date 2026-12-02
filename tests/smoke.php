@@ -148,21 +148,21 @@ $check( 'revalidate: an unchanged save does not ping', array() === $sent );
 // Splash texts (DVB-709): the copy on screen today is the default, and every text is editable.
 $defaults = Schema::defaults();
 $splash0  = $landing->build()['splash'];
-$check( 'splash: defaults are the copy on screen today', 'Bom dia, galera' === $splash0['greeting'] && 'Drop 03 · no ar' === $splash0['kicker'] && array( 'CHAMANDO', 'GALERA...' ) === $splash0['titleLines'] && 'Sozinho é uma letra. Junto é Ohayo.' === $splash0['sub'] && 'Bom dia :|' === $splash0['bubble'] );
+$check( 'splash: defaults are the copy on screen today', 'Bom dia, galera' === $splash0['greeting'] && 'Drop 03 · no ar' === $splash0['kicker'] && 'CHAMANDO GALERA...' === $splash0['title'] && 100 === $splash0['titleSize'] && 'Sozinho é uma letra. Junto é Ohayo.' === $splash0['sub'] && 'Bom dia :|' === $splash0['bubble'] );
 $check( 'splash: default poll is the question on the final frame', array( 'question' => 'Já conhece a Ohayo?', 'yes' => 'Sim', 'no' => 'Não' ) === $splash0['poll'] );
 $check( 'splash: 8 default chips with their tones', 8 === count( $splash0['tags'] ) && array( 'label' => 'Drop 03', 'tone' => 'drop' ) === $splash0['tags'][0] && array( 'label' => 'オハヨ', 'tone' => 'default' ) === $splash0['tags'][4] && array( 'label' => 'Do P ao XGG', 'tone' => 'drop' ) === $splash0['tags'][7] );
 $check( 'splash: the five photos are served, the legacy buttons are not (the landing no longer renders them)', 5 === count( $splash0['tiles'] ) && ! isset( $splash0['ctaEnter'], $splash0['ctaStore'] ) );
 
 $edit                         = $valid;
 $edit['splash_greeting']      = 'Oi, galera';
-$edit['splash_title_1']       = 'VEM';
-$edit['splash_title_2']       = 'AÍ...';
+$edit['splash_title']         = 'VEM AÍ...';
+$edit['splash_title_size']    = 70;
 $edit['splash_poll_question'] = 'Já viu o drop?';
 $edit['splash_poll_no']       = 'Ainda não';
 $edit['splash_tags']          = "Novo | new\nDrop 04 | DROP\nsem tom";
 $check( 'splash: an edit saves', array() === $service->save( $edit ) );
 $splash1 = $landing->get()['payload']['splash'];
-$check( 'splash: edits reach the payload', 'Oi, galera' === $splash1['greeting'] && array( 'VEM', 'AÍ...' ) === $splash1['titleLines'] && 'Já viu o drop?' === $splash1['poll']['question'] && 'Ainda não' === $splash1['poll']['no'] );
+$check( 'splash: edits reach the payload', 'Oi, galera' === $splash1['greeting'] && 'VEM AÍ...' === $splash1['title'] && 70 === $splash1['titleSize'] && 'Já viu o drop?' === $splash1['poll']['question'] && 'Ainda não' === $splash1['poll']['no'] );
 $check( 'splash: chips parse (tone case-insensitive, missing tone = default)', array( array( 'label' => 'Novo', 'tone' => 'new' ), array( 'label' => 'Drop 04', 'tone' => 'drop' ), array( 'label' => 'sem tom', 'tone' => 'default' ) ) === $splash1['tags'] );
 
 foreach ( array(
@@ -176,7 +176,12 @@ foreach ( array(
 	$bad['splash_tags'] = $chips;
 	$check( "splash: rejects chips ($name)", isset( $service->validate( $bad )['errors']['splash_tags'] ) );
 }
-foreach ( array( 'splash_title_1' => 13, 'splash_greeting' => 25, 'splash_kicker' => 33, 'splash_sub' => 61, 'splash_poll_question' => 33, 'splash_poll_yes' => 17, 'splash_bubble' => 17 ) as $field => $over ) {
+foreach ( array( '0', '49', '151', '1.5', 'abc', '' ) as $size ) {
+	$bad                       = $valid;
+	$bad['splash_title_size']  = $size;
+	$check( "splash: title size '$size' is rejected", isset( $service->validate( $bad )['errors']['splash_title_size'] ) );
+}
+foreach ( array( 'splash_title' => 41, 'splash_greeting' => 25, 'splash_kicker' => 33, 'splash_sub' => 61, 'splash_poll_question' => 33, 'splash_poll_yes' => 17, 'splash_bubble' => 17 ) as $field => $over ) {
 	$bad           = $valid;
 	$bad[ $field ] = str_repeat( 'x', $over );
 	$check( "splash: $field over its limit is rejected", isset( $service->validate( $bad )['errors'][ $field ] ) );

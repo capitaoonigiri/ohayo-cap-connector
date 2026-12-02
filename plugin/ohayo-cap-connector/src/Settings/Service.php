@@ -77,6 +77,19 @@ class Service {
 			case Schema::TYPE_BOOL:
 				return array( ! empty( $raw ) );
 
+			case Schema::TYPE_NUMBER:
+				$text = trim( (string) $raw );
+				if ( '' === $text ) {
+					/* translators: %s: field label. */
+					return $required ? sprintf( __( '%s é obrigatório.', 'ohayo-cap-connector' ), $label ) : array( 0 );
+				}
+				$min = (int) $def['min'];
+				if ( 1 !== preg_match( '/^\d{1,4}$/', $text ) || (int) $text < $min || ( $max && (int) $text > $max ) ) {
+					/* translators: 1: field label, 2: minimum, 3: maximum. */
+					return sprintf( __( '%1$s precisa ser um número inteiro entre %2$d e %3$d.', 'ohayo-cap-connector' ), $label, $min, $max );
+				}
+				return array( (int) $text );
+
 			case Schema::TYPE_TEXT:
 			case Schema::TYPE_TEXTAREA:
 				$value = Schema::TYPE_TEXT === $def['type'] ? sanitize_text_field( (string) $raw ) : sanitize_textarea_field( (string) $raw );

@@ -119,7 +119,8 @@ class Service {
 		return array(
 			'greeting'   => (string) $s['splash_greeting'],
 			'kicker'     => (string) $s['splash_kicker'],
-			'titleLines' => array( (string) $s['splash_title_1'], (string) $s['splash_title_2'] ),
+			'title'      => (string) $s['splash_title'],
+			'titleSize'  => (int) $s['splash_title_size'],
 			'sub'        => (string) $s['splash_sub'],
 			'bubble'     => (string) $s['splash_bubble'],
 			'poll'       => array(
