@@ -23,7 +23,7 @@ Write methods answer 404.
 | `Cache-Control` | `public, max-age=60` |
 | `ETag` | hash of the payload. `If-None-Match` (also weak `W/"…"` and lists) gets `304 Not Modified` with no body |
 | `Vary` | `Origin` |
-| `Access-Control-Allow-Origin` | only when the request `Origin` is one of the allowed origins (Settings > 5 · Loja e ajustes). Otherwise the header is absent |
+| `Access-Control-Allow-Origin` | only when the request `Origin` is one of the allowed origins (Settings > 13 · Loja e ajustes). Otherwise the header is absent |
 
 CORS never sends `Access-Control-Allow-Credentials`. WordPress core would answer any `Origin`; the plugin replaces that
 on `/ohayo/v1/*`. The landing reads this on the server, so a browser origin is the exception, not the rule.
@@ -35,8 +35,9 @@ bumps the counter, so the next request rebuilds it. `updatedAt` is stamped on ev
 
 ## Payload
 
-Sixteen keys: `version`, `updatedAt`, `settings`, `meta`, `ticker`, `splash`, `hero`, `drop`, `protagonista`, `trilha`,
-`galera`, `event`, `signup`, `sisterBrand`, `footer`, `storeNotice`. The shape of each is the frontend's
+Seventeen keys: `version`, `updatedAt`, `settings`, `meta`, `ticker`, `splash`, `hero`, `drop`, `protagonista`, `trilha`,
+`galera`, `event`, `signup`, `sisterBrand`, `header`, `footer`, `storeNotice`. `header` was added in DVB-725 (additive: a
+landing that does not know it ignores it, and a landing that knows it keeps its static header when it is missing). The shape of each is the frontend's
 `docs/cms/SPEC.md` §4. With a fresh install the landing reports `x-ohayo-content-source: cms` and no issue.
 
 ```json
@@ -59,6 +60,7 @@ Sixteen keys: `version`, `updatedAt`, `settings`, `meta`, `ticker`, `splash`, `h
   "event": { "title": "…", "label": "…", "tag": "…", "startsAt": "2026-12-04T20:00:00-03:00", "venue": "…", "address": "…", "mapUrl": "", "lineup": "…", "entry": "…", "body": "…", "shareTitle": "…", "shareText": "…" },
   "signup": { "title": "…", "heading": "…", "body": "…", "fieldLabel": "…", "placeholder": "…", "submitLabel": "…", "privacyNote": "…", "successHeading": "…", "successBody": "…" },
   "sisterBrand": { "eyebrow": "…", "logo": { "…": "…" }, "title": "…", "paragraphs": ["…"], "note": "…", "cta": { "label": "…", "href": "…", "store": true }, "images": [] },
+  "header": { "nav": [ { "label": "Drop", "href": "#drop", "store": false } ], "storeLabel": "Loja Cap Oniguiri" },
   "footer": { "sign": "…", "links": [ { "label": "…", "href": "…", "store": false } ], "tagline": "…" },
   "storeNotice": { "kicker": "…", "title": "…", "items": ["…"], "confirm": "…", "cancel": "…", "closeLabel": "…" }
 }
@@ -88,22 +90,39 @@ again (the landing needs a value there, and an older version saved some lists em
 
 | Section | Tab | Editable here |
 |---|---|---|
-| `meta` | 11 · Busca e compartilhamento | title, description, share image |
+| `meta` | 12 · Busca e compartilhamento | title, description, share image |
 | `ticker` | 2 · Faixa e topo | the marquee (2–8 notices), also the strip under the splash |
 | `splash` | 1 · Splash | greeting, kicker, 2 title lines, sub, poll question + 2 answers, balloon, chips (`Texto \| tom`), 5 photos |
 | `hero` | 2 · Faixa e topo | all texts and the Cap message box |
 | `drop` | 3 · Drop | number, name, heading, text, foot note, button, product category |
-| `protagonista` | 4 · Modo protagonista | title, lead, 3 photos, 3 captions |
+| `protagonista` | 4 · Modo protagonista | title, lead, 1–6 photos, each with a caption and its drawing (água, fogo, vento; may repeat) |
 | `trilha` | 5 · Trilha | title, heading, text, side label, 1–12 tracks (`Título \| Artista \| m:ss \| link Spotify`), playlist |
-| `galera` | 6 · A galera | title, lead, 8 photos + captions (a photo without caption leaves the carousel), hashtag, call |
+| `galera` | 6 · A galera | title, lead, 1–12 photos, each with a caption, hashtag, call |
 | `event` | 7 · O rolê | all texts, date and time (Brasília), map link, share texts |
 | `signup` | 8 · Cadastro | the 9 texts (validation messages stay in the code) |
-| `sisterBrand`, `footer` | 9 · Marca irmã e rodapé | texts, Cap logo, 2 optional photos, footer links, Instagram |
-| `storeNotice` | 10 · Aviso da loja | the 6 texts |
-| `settings` | 12 · Loja e ajustes | store URL, floating player, allowed origins |
+| `sisterBrand` | 9 · Marca irmã | texts, Cap logo, 2 optional photos |
+| `header`, `footer` | 10 · Cabeçalho e rodapé | header links (1–6) and store button label; footer sign-off, links (1–10), tagline, Instagram |
+| `storeNotice` | 11 · Aviso da loja | the 6 texts |
+| `settings` | 13 · Loja e ajustes | store URL, floating player, allowed origins |
 
-Footer links: `Rótulo | URL`, optional `| loja` (goes through the store notice), `#anchor` allowed, and two placeholders that follow the
-settings: `@loja` is the store URL and `@instagram` is the Instagram URL (`#galera` while it is empty). Any other `@word` is rejected.
+### Lists: links and photos
+
+Header and footer links are edited row by row: text, link, "aviso da loja" (goes through the store notice), move up / down,
+a trash button and **+** to add a row. A link is an absolute http(s) URL, an `#anchor`, or one of two placeholders that follow
+the settings: `@loja` is the store URL and `@instagram` is the Instagram URL (`#galera` while it is empty). Any other `@word`
+is rejected. The form posts `ohayo[id][n][label|href|store]`; the text form `Rótulo | URL | loja`, one per line, is still
+accepted.
+
+The two photo lists (`galera_items`, `protag_items`) are grids of cards: "Adicionar fotos" picks several from the media
+library, files dropped on the grid are uploaded to it, a card is dragged (or moved with the arrows) to reorder and removed
+with the trash button. Each item stores `image` (attachment id, 0 for none), `slot` (the bundled photo it shows while no
+attachment is chosen), `caption` and, in Modo protagonista, `element`.
+
+**Restaurar padrão** on any list brings back the plugin's items (nothing is saved until "Salvar"), and a list saved empty
+serves the defaults again, so deleting a default item can always be undone.
+
+Settings saved before the lists (`protag_{water,fire,wind}_{image,caption}`, `galera_snap_{1-8}_{image,caption}`) are read
+into the lists on the fly (a photo 5–8 with an empty caption stays out), and the next save stores the lists.
 
 ### Settings tabs follow the page
 

@@ -138,21 +138,66 @@ class Service {
 
 			case Schema::TYPE_LINKS:
 				$items = array();
-				foreach ( $this->lines( $this->as_text( $raw ) ) as $line ) {
-					$parts = array_map( 'trim', explode( '|', $line ) );
-					$href  = $parts[1] ?? '';
-					$href  = in_array( strtolower( $href ), Schema::LINK_TOKENS, true ) ? strtolower( $href ) : ( str_starts_with( $href, '@' ) ? null : ( 0 === strpos( $href, '#' ) && strlen( $href ) > 1 ? sanitize_text_field( $href ) : $this->clean_url( $href ) ) );
-					if ( '' === ( $parts[0] ?? '' ) || null === $href ) {
-						/* translators: %s: the rejected line. */
-						return sprintf( __( 'Link inválido: "%s". Use: Rótulo | URL.', 'ohayo-cap-connector' ), $line );
+				foreach ( $this->link_rows( $raw ) as $row ) {
+					list( $text, $target, $store ) = $row;
+					$href = in_array( strtolower( $target ), Schema::LINK_TOKENS, true ) ? strtolower( $target ) : ( str_starts_with( $target, '@' ) ? null : ( 0 === strpos( $target, '#' ) && strlen( $target ) > 1 ? sanitize_text_field( $target ) : $this->clean_url( $target ) ) );
+					if ( '' === $text || null === $href ) {
+						/* translators: %s: the rejected link. */
+						return sprintf( __( 'Link inválido: "%s". Preencha o texto e o link (https://…, #âncora, @loja ou @instagram).', 'ohayo-cap-connector' ), trim( $text . ' | ' . $target, ' |' ) );
+					}
+					if ( $max && mb_strlen( $text ) > $max ) {
+						/* translators: 1: field label, 2: character limit. */
+						return sprintf( __( '%1$s: o texto de cada link tem no máximo %2$d caracteres.', 'ohayo-cap-connector' ), $label, $max );
 					}
 					$items[] = array(
-						'label' => sanitize_text_field( $parts[0] ),
+						'label' => $text,
 						'href'  => $href,
-						'store' => isset( $parts[2] ) && 'loja' === strtolower( $parts[2] ),
+						'store' => $store,
 					);
 				}
+				if ( array() === $items && $required ) {
+					return array( array() ); // Every link deleted: saved empty, the list serves the plugin's links again (Repository).
+				}
 				return $this->check_items( $items, $def, $label, false ) ?? array( $items );
+
+			case Schema::TYPE_PHOTOS:
+				$items = array();
+				foreach ( is_array( $raw ) ? array_values( $raw ) : array() as $index => $row ) {
+					if ( ! is_array( $row ) ) {
+						continue;
+					}
+					$image   = absint( $row['image'] ?? 0 );
+					$slot    = sanitize_key( (string) ( $row['slot'] ?? '' ) );
+					$slot    = '' !== $slot && null !== Defaults::image( $slot ) ? $slot : '';
+					$caption = trim( sanitize_text_field( (string) ( $row['caption'] ?? '' ) ) );
+					$element = sanitize_key( (string) ( $row['element'] ?? '' ) );
+					if ( 0 === $image && '' === $slot ) {
+						continue; // A row without a photo (added and never filled): nothing to show.
+					}
+					if ( $image && ! wp_attachment_is_image( $image ) ) {
+						/* translators: 1: field label, 2: photo number. */
+						return sprintf( __( '%1$s: a foto %2$d não é uma imagem da biblioteca de mídia.', 'ohayo-cap-connector' ), $label, $index + 1 );
+					}
+					if ( '' === $caption ) {
+						/* translators: 1: field label, 2: photo number. */
+						return sprintf( __( '%1$s: a foto %2$d precisa de legenda.', 'ohayo-cap-connector' ), $label, $index + 1 );
+					}
+					if ( $max && mb_strlen( $caption ) > $max ) {
+						/* translators: 1: field label, 2: character limit. */
+						return sprintf( __( '%1$s: cada legenda tem no máximo %2$d caracteres.', 'ohayo-cap-connector' ), $label, $max );
+					}
+					if ( ! empty( $def['elements'] ) && ! in_array( $element, Schema::ELEMENTS, true ) ) {
+						/* translators: 1: field label, 2: photo number. */
+						return sprintf( __( '%1$s: escolha o desenho da foto %2$d (água, fogo ou vento).', 'ohayo-cap-connector' ), $label, $index + 1 );
+					}
+					$items[] = array(
+						'image'   => $image,
+						'slot'    => $slot,
+						'caption' => $caption,
+						'element' => ! empty( $def['elements'] ) ? $element : '',
+					);
+				}
+				return $this->check_photos( $items, $def, $label ) ?? array( $items );
 
 			case Schema::TYPE_CHIPS:
 				$items = array();
@@ -266,6 +311,51 @@ class Service {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * @param array<int, array<string, mixed>> $items
+	 * @param array<string, mixed>             $def
+	 */
+	private function check_photos( array $items, array $def, string $label ): ?string {
+		$min = max( 1, (int) ( $def['min_items'] ?? 0 ) );
+		$max = (int) ( $def['max_items'] ?? 0 );
+		if ( count( $items ) < $min && ! empty( $def['required'] ) ) {
+			// Saved empty, the list serves the site's photos again (Repository), so an empty list is not an error.
+			return array() === $items ? null : sprintf( /* translators: 1: field label, 2: minimum photos. */ __( '%1$s precisa de pelo menos %2$d fotos.', 'ohayo-cap-connector' ), $label, $min );
+		}
+		if ( $max && count( $items ) > $max ) {
+			/* translators: 1: field label, 2: maximum photos. */
+			return sprintf( __( '%1$s aceita no máximo %2$d fotos.', 'ohayo-cap-connector' ), $label, $max );
+		}
+		return null;
+	}
+
+	/**
+	 * The link list as rows of [text, target, through the store notice]. The form posts one array per row (the list
+	 * editor); a draft, a test or an older form may send text, one link per line: "Text | URL" plus an optional "| loja".
+	 * Rows with neither text nor link (a row added and left empty) are skipped.
+	 *
+	 * @return array<int, array{0: string, 1: string, 2: bool}>
+	 */
+	private function link_rows( mixed $raw ): array {
+		$rows = array();
+		if ( is_array( $raw ) && ( array() === $raw || is_array( reset( $raw ) ) ) ) {
+			foreach ( $raw as $row ) {
+				$text   = trim( sanitize_text_field( (string) ( $row['label'] ?? '' ) ) );
+				$target = trim( (string) ( $row['href'] ?? '' ) );
+				if ( '' === $text && '' === $target ) {
+					continue;
+				}
+				$rows[] = array( $text, $target, ! empty( $row['store'] ) );
+			}
+			return $rows;
+		}
+		foreach ( $this->lines( $this->as_text( $raw ) ) as $line ) {
+			$parts  = array_map( 'trim', explode( '|', $line ) );
+			$rows[] = array( sanitize_text_field( $parts[0] ), $parts[1] ?? '', isset( $parts[2] ) && 'loja' === strtolower( $parts[2] ) );
+		}
+		return $rows;
 	}
 
 	/** List values (stored defaults) come back as arrays; the form posts text. Both end up as one line per item. */

@@ -31,6 +31,11 @@ final class Schema {
 	public const TYPE_IMAGE    = 'image';
 	public const TYPE_CATEGORY = 'category';
 	public const TYPE_ORIGINS  = 'origins';
+	/** A list of photos: each one an attachment (or a bundled default), a caption and, for Modo protagonista, a drawing. */
+	public const TYPE_PHOTOS   = 'photos';
+
+	/** The hand-drawn effects of Modo protagonista (the art is fixed in the landing). */
+	public const ELEMENTS = array( 'water', 'fire', 'wind' );
 
 	/** Tones of a chip (`Tag` on the landing). */
 	public const TONES = array( 'default', 'drop', 'new', 'acid', 'soldout' );
@@ -49,10 +54,11 @@ final class Schema {
 			'galera'      => __( '6 · A galera', 'ohayo-cap-connector' ),
 			'role'        => __( '7 · O rolê', 'ohayo-cap-connector' ),
 			'cadastro'    => __( '8 · Cadastro', 'ohayo-cap-connector' ),
-			'rodape'      => __( '9 · Marca irmã e rodapé', 'ohayo-cap-connector' ),
-			'aviso'       => __( '10 · Aviso da loja', 'ohayo-cap-connector' ),
-			'busca'       => __( '11 · Busca e compartilhamento', 'ohayo-cap-connector' ),
-			'loja'        => __( '12 · Loja e ajustes', 'ohayo-cap-connector' ),
+			'rodape'      => __( '9 · Marca irmã', 'ohayo-cap-connector' ),
+			'cabecalho'   => __( '10 · Cabeçalho e rodapé', 'ohayo-cap-connector' ),
+			'aviso'       => __( '11 · Aviso da loja', 'ohayo-cap-connector' ),
+			'busca'       => __( '12 · Busca e compartilhamento', 'ohayo-cap-connector' ),
+			'loja'        => __( '13 · Loja e ajustes', 'ohayo-cap-connector' ),
 		);
 	}
 
@@ -62,12 +68,13 @@ final class Schema {
 			'splash'       => __( 'A primeira tela, antes da página. Os campos seguem a ordem em que aparecem na tela. A faixa que corre embaixo é a mesma da aba 2.', 'ohayo-cap-connector' ),
 			'topo'         => __( 'O que aparece logo depois da splash, de cima para baixo: a faixa de avisos e a primeira seção da página.', 'ohayo-cap-connector' ),
 			'drop'         => __( 'A vitrine do drop. Os cards vêm dos produtos da categoria escolhida no WooCommerce; enquanto ela estiver vazia, a vitrine mostra os cards de exemplo do site.', 'ohayo-cap-connector' ),
-			'protagonista' => __( 'As três fotos com o desenho por cima (água, fogo e vento). O desenho é fixo; a foto e a legenda mudam aqui.', 'ohayo-cap-connector' ),
+			'protagonista' => __( 'As fotos com o desenho por cima (água, fogo ou vento), de 1 a 6. O desenho é feito pelo site; aqui você escolhe a foto, a legenda e qual desenho vai em cada uma.', 'ohayo-cap-connector' ),
 			'trilha'       => __( 'A trilha sonora do drop e o player. Uma faixa por linha: Título | Artista | m:ss | link da faixa no Spotify. A duração e o link são opcionais.', 'ohayo-cap-connector' ),
-			'galera'       => __( 'O carrossel de fotos da galera, de 4 em 4. Deixe a legenda das fotos 5 a 8 vazia para tirar a foto do carrossel.', 'ohayo-cap-connector' ),
+			'galera'       => __( 'O carrossel de fotos da galera, de 4 em 4, com 1 a 12 fotos. Adicione, tire e arraste as fotos para mudar a ordem.', 'ohayo-cap-connector' ),
 			'role'         => __( 'O cartaz do rolê de lançamento. Enquanto a data estiver vazia, o cartaz mostra "SEXTA 20H [dd/mm]".', 'ohayo-cap-connector' ),
 			'cadastro'     => __( 'O formulário para entrar na lista. As mensagens de erro do formulário são fixas.', 'ohayo-cap-connector' ),
-			'rodape'       => __( 'O fim da página: a seção da marca irmã e o rodapé.', 'ohayo-cap-connector' ),
+			'rodape'       => __( 'A seção da marca irmã, antes do rodapé.', 'ohayo-cap-connector' ),
+			'cabecalho'    => __( 'O cabeçalho preto que fica no topo de todos os canais e o rodapé no fim da página. O logo e o crédito da DevButter são fixos.', 'ohayo-cap-connector' ),
 			'aviso'        => __( 'A janela que abre antes da primeira ida à loja, quando alguém clica num link de compra.', 'ohayo-cap-connector' ),
 			'busca'        => __( 'O que aparece no Google e quando alguém compartilha o link. Não aparece na página em si.', 'ohayo-cap-connector' ),
 			'loja'         => __( 'Ajustes técnicos: a loja, o player flutuante e quais sites podem ler esta API.', 'ohayo-cap-connector' ),
@@ -83,6 +90,7 @@ final class Schema {
 	public static function page_map(): array {
 		return array(
 			array( 'label' => __( 'Splash', 'ohayo-cap-connector' ), 'group' => 'splash' ),
+			array( 'label' => __( 'Cabeçalho', 'ohayo-cap-connector' ), 'group' => 'cabecalho' ),
 			array( 'label' => __( 'Faixa', 'ohayo-cap-connector' ), 'group' => 'topo' ),
 			array( 'label' => __( 'Topo', 'ohayo-cap-connector' ), 'group' => 'topo' ),
 			array( 'label' => __( 'Drop', 'ohayo-cap-connector' ), 'group' => 'drop' ),
@@ -92,7 +100,7 @@ final class Schema {
 			array( 'label' => __( 'O rolê', 'ohayo-cap-connector' ), 'group' => 'role' ),
 			array( 'label' => __( 'Cadastro', 'ohayo-cap-connector' ), 'group' => 'cadastro' ),
 			array( 'label' => __( 'Marca irmã', 'ohayo-cap-connector' ), 'group' => 'rodape' ),
-			array( 'label' => __( 'Rodapé', 'ohayo-cap-connector' ), 'group' => 'rodape' ),
+			array( 'label' => __( 'Rodapé', 'ohayo-cap-connector' ), 'group' => 'cabecalho' ),
 			array( 'label' => __( 'Aviso da loja', 'ohayo-cap-connector' ), 'group' => 'aviso' ),
 		);
 	}
@@ -176,14 +184,20 @@ final class Schema {
 		// 4 · Modo protagonista.
 		$f['protag_title'] = self::field( 'protagonista', self::TYPE_TEXT, __( 'Título', 'ohayo-cap-connector' ), array( 'default' => 'MODO PROTAGONISTA', 'required' => true, 'max' => 24 ) );
 		$f['protag_lead']  = self::field( 'protagonista', self::TYPE_TEXT, __( 'Frase', 'ohayo-cap-connector' ), array( 'default' => 'Nesse quarto, você é o protagonista.', 'required' => true, 'max' => 60 ) );
-		foreach ( array(
-			'water' => array( __( 'Água', 'ohayo-cap-connector' ), '01 · Água — dragão' ),
-			'fire'  => array( __( 'Fogo', 'ohayo-cap-connector' ), '02 · Fogo — anel' ),
-			'wind'  => array( __( 'Vento', 'ohayo-cap-connector' ), '03 · Vento — corte' ),
-		) as $element => $info ) {
-			$f[ "protag_{$element}_image" ]   = self::field( 'protagonista', self::TYPE_IMAGE, sprintf( /* translators: %s: element name. */ __( '%s · foto', 'ohayo-cap-connector' ), $info[0] ), array( 'default' => 0, 'default_image' => "protag_{$element}", 'help' => 'water' === $element ? __( 'Retrato 3:4 com a pessoa no centro: o desenho é feito em volta do meio da foto.', 'ohayo-cap-connector' ) : '' ) );
-			$f[ "protag_{$element}_caption" ] = self::field( 'protagonista', self::TYPE_TEXT, sprintf( /* translators: %s: element name. */ __( '%s · legenda', 'ohayo-cap-connector' ), $info[0] ), array( 'default' => $info[1], 'required' => true, 'max' => 32 ) );
-		}
+		$f['protag_items'] = self::field(
+			'protagonista',
+			self::TYPE_PHOTOS,
+			__( 'Fotos', 'ohayo-cap-connector' ),
+			array(
+				'default'   => self::protag_default_items(),
+				'required'  => true,
+				'max'       => 32,
+				'min_items' => 1,
+				'max_items' => 6,
+				'elements'  => true,
+				'help'      => __( 'Retrato 3:4 com a pessoa no centro: o desenho é feito em volta do meio da foto. De 1 a 6 fotos; o mesmo desenho pode repetir.', 'ohayo-cap-connector' ),
+			)
+		);
 
 		// 5 · Trilha.
 		$f['trilha_title']      = self::field( 'trilha', self::TYPE_TEXT, __( 'Título', 'ohayo-cap-connector' ), array( 'default' => 'TRILHA SONORA DO DROP', 'required' => true, 'max' => 32 ) );
@@ -200,11 +214,19 @@ final class Schema {
 		// 6 · A galera.
 		$f['galera_title'] = self::field( 'galera', self::TYPE_TEXT, __( 'Título', 'ohayo-cap-connector' ), array( 'default' => 'A GALERA', 'required' => true, 'max' => 24 ) );
 		$f['galera_lead']  = self::field( 'galera', self::TYPE_TEXT, __( 'Frase', 'ohayo-cap-connector' ), array( 'default' => 'Pra quem cresceu de madrugada vendo anime.', 'required' => true, 'max' => 60 ) );
-		$captions = array( 'Festa em casa', 'Sofá das pelúcias', 'Fila do rolê', 'Espelho do quarto', '[Lookinho de cliente]', '[Lookinho de cliente]', '[Lookinho de cliente]', '[Lookinho de cliente]' );
-		for ( $n = 1; $n <= 8; $n++ ) {
-			$f[ "galera_snap_{$n}_image" ]   = self::field( 'galera', self::TYPE_IMAGE, sprintf( /* translators: %d: photo number. */ __( 'Foto %d', 'ohayo-cap-connector' ), $n ), array( 'default' => 0, 'default_image' => "snap_$n", 'help' => 1 === $n ? __( 'Retrato. Sem escolha, vale a foto do site.', 'ohayo-cap-connector' ) : '' ) );
-			$f[ "galera_snap_{$n}_caption" ] = self::field( 'galera', self::TYPE_TEXT, sprintf( /* translators: %d: photo number. */ __( 'Foto %d · legenda', 'ohayo-cap-connector' ), $n ), array( 'default' => $captions[ $n - 1 ], 'required' => $n <= 4, 'max' => 24 ) );
-		}
+		$f['galera_items'] = self::field(
+			'galera',
+			self::TYPE_PHOTOS,
+			__( 'Fotos', 'ohayo-cap-connector' ),
+			array(
+				'default'   => self::galera_default_items(),
+				'required'  => true,
+				'max'       => 24,
+				'min_items' => 1,
+				'max_items' => 12,
+				'help'      => __( 'Retratos. De 1 a 12 fotos, cada uma com legenda; o site mostra de 4 em 4.', 'ohayo-cap-connector' ),
+			)
+		);
 		$f['galera_hashtag']  = self::field( 'galera', self::TYPE_TEXT, __( 'Hashtag', 'ohayo-cap-connector' ), array( 'default' => '#ohayo', 'required' => true, 'max' => 20, 'pattern' => '/^#\S+$/', 'help' => __( 'Começa com #.', 'ohayo-cap-connector' ) ) );
 		$f['galera_ugc_text'] = self::field( 'galera', self::TYPE_TEXT, __( 'Chamada para postar', 'ohayo-cap-connector' ), array( 'default' => 'Posta com #ohayo. A gente reposta.', 'required' => true, 'max' => 60 ) );
 
@@ -233,18 +255,39 @@ final class Schema {
 		$f['signup_success_heading'] = self::field( 'cadastro', self::TYPE_TEXT, __( 'Depois de enviar · título', 'ohayo-cap-connector' ), array( 'default' => 'Pronto, tá no rolê.', 'required' => true, 'max' => 40 ) );
 		$f['signup_success_body']    = self::field( 'cadastro', self::TYPE_TEXT, __( 'Depois de enviar · texto', 'ohayo-cap-connector' ), array( 'default' => 'A gente chama quando o drop cair. :|', 'required' => true, 'max' => 80 ) );
 
-		// 9 · Marca irmã e rodapé.
+		// 9 · Marca irmã.
 		$f['sister_eyebrow']   = self::field( 'rodape', self::TYPE_TEXT, __( 'Marca irmã · linha de cima', 'ohayo-cap-connector' ), array( 'default' => 'Marca irmã', 'required' => true, 'max' => 24 ) );
 		$f['sister_logo_id']   = self::field( 'rodape', self::TYPE_IMAGE, __( 'Marca irmã · logo da Cap (PNG com partes brancas)', 'ohayo-cap-connector' ), array( 'default' => 0, 'default_image' => 'sister_logo', 'help' => __( 'Aparece sobre fundo preto. Também é o logo da tela "Canal CAP" quando alguém vai para a loja.', 'ohayo-cap-connector' ) ) );
 		$f['sister_title']     = self::field( 'rodape', self::TYPE_TEXT, __( 'Marca irmã · título', 'ohayo-cap-connector' ), array( 'default' => 'A gente nasceu da Cap', 'required' => true, 'max' => 32 ) );
 		$f['sister_paragraphs'] = self::field( 'rodape', self::TYPE_LINES, __( 'Marca irmã · texto', 'ohayo-cap-connector' ), array( 'default' => array( '[Narrativa do conceito da marca Cap: 2 a 3 frases. Vem do SISTER_BRAND e depois do conector.]' ), 'required' => true, 'max' => 280, 'min_items' => 1, 'max_items' => 3, 'help' => __( 'Um parágrafo por linha, de 1 a 3, até 280 caracteres cada.', 'ohayo-cap-connector' ) ) );
 		$f['sister_note']      = self::field( 'rodape', self::TYPE_TEXT, __( 'Marca irmã · nota', 'ohayo-cap-connector' ), array( 'default' => 'As coleções da Ohayo são vendidas e entregues pela loja da Capitão Onigiri.', 'required' => true, 'max' => 120 ) );
-		$f['sister_cta_label'] = self::field( 'rodape', self::TYPE_TEXT, __( 'Marca irmã · botão', 'ohayo-cap-connector' ), array( 'default' => 'Conhecer a loja da Cap', 'required' => true, 'max' => 32, 'help' => __( 'Leva para a loja (a URL está na aba 12).', 'ohayo-cap-connector' ) ) );
+		$f['sister_cta_label'] = self::field( 'rodape', self::TYPE_TEXT, __( 'Marca irmã · botão', 'ohayo-cap-connector' ), array( 'default' => 'Conhecer a loja da Cap', 'required' => true, 'max' => 32, 'help' => __( 'Leva para a loja (a URL está na aba 13).', 'ohayo-cap-connector' ) ) );
 		$f['sister_photo_1']   = self::field( 'rodape', self::TYPE_IMAGE, __( 'Marca irmã · foto 1', 'ohayo-cap-connector' ), array( 'default' => 0, 'help' => __( 'Opcional, retrato 3:4. Sem foto, a seção mostra o espaço reservado "[Foto Cap 1 · conector]".', 'ohayo-cap-connector' ) ) );
 		$f['sister_photo_2']   = self::field( 'rodape', self::TYPE_IMAGE, __( 'Marca irmã · foto 2', 'ohayo-cap-connector' ), array( 'default' => 0 ) );
-		$f['footer_sign']      = self::field( 'rodape', self::TYPE_TEXT, __( 'Rodapé · assinatura', 'ohayo-cap-connector' ), array( 'default' => 'Ohayo. Até o próximo rolê.', 'required' => true, 'max' => 40 ) );
+
+		// 10 · Cabeçalho e rodapé.
+		$f['header_nav']         = self::field(
+			'cabecalho',
+			self::TYPE_LINKS,
+			__( 'Cabeçalho · links', 'ohayo-cap-connector' ),
+			array(
+				'default'   => array(
+					array( 'label' => 'Drop', 'href' => '#drop', 'store' => false ),
+					array( 'label' => 'Rolê', 'href' => '#role', 'store' => false ),
+					array( 'label' => 'Trilha', 'href' => '#trilha', 'store' => false ),
+					array( 'label' => 'A galera', 'href' => '#galera', 'store' => false ),
+				),
+				'required'  => true,
+				'max'       => 24,
+				'min_items' => 1,
+				'max_items' => 6,
+				'help'      => __( 'Os links do cabeçalho, de 1 a 6. Âncoras (#drop) levam para o canal; @loja é a URL da loja e @instagram é o Instagram.', 'ohayo-cap-connector' ),
+			)
+		);
+		$f['header_store_label'] = self::field( 'cabecalho', self::TYPE_TEXT, __( 'Cabeçalho · botão da loja', 'ohayo-cap-connector' ), array( 'default' => 'Loja Cap Oniguiri', 'required' => true, 'max' => 24, 'help' => __( 'O botão leva para a URL da loja (aba 13) e passa pelo aviso da loja.', 'ohayo-cap-connector' ) ) );
+		$f['footer_sign']      = self::field( 'cabecalho', self::TYPE_TEXT, __( 'Rodapé · assinatura', 'ohayo-cap-connector' ), array( 'default' => 'Ohayo. Até o próximo rolê.', 'required' => true, 'max' => 40 ) );
 		$f['footer_links']     = self::field(
-			'rodape',
+			'cabecalho',
 			self::TYPE_LINKS,
 			__( 'Rodapé · links', 'ohayo-cap-connector' ),
 			array(
@@ -259,15 +302,16 @@ final class Schema {
 					array( 'label' => 'Instagram', 'href' => '@instagram', 'store' => false ),
 				),
 				'required'  => true,
+				'max'       => 32,
 				'min_items' => 1,
 				'max_items' => 10,
-				'help'      => __( 'Um por linha: Rótulo | URL. Acrescente "| loja" para passar pelo aviso da loja. Âncoras (#galera) valem. @loja é a URL da loja e @instagram é o Instagram, os dois configurados nesta página.', 'ohayo-cap-connector' ),
+				'help'      => __( 'De 1 a 10 links. Âncoras (#galera) valem. @loja é a URL da loja e @instagram é o Instagram, os dois configurados nesta página.', 'ohayo-cap-connector' ),
 			)
 		);
-		$f['footer_tagline']   = self::field( 'rodape', self::TYPE_TEXT, __( 'Rodapé · frase final', 'ohayo-cap-connector' ), array( 'default' => 'Ohayo · uma marca Cap Oniguiri', 'required' => true, 'max' => 48 ) );
-		$f['instagram_url']    = self::field( 'rodape', self::TYPE_URL, __( 'Instagram', 'ohayo-cap-connector' ), array( 'default' => '', 'help' => __( 'Para onde vai o link "@instagram" do rodapé. Vazio: o link leva para a seção A galera.', 'ohayo-cap-connector' ) ) );
+		$f['footer_tagline']   = self::field( 'cabecalho', self::TYPE_TEXT, __( 'Rodapé · frase final', 'ohayo-cap-connector' ), array( 'default' => 'Ohayo · uma marca Cap Oniguiri', 'required' => true, 'max' => 48 ) );
+		$f['instagram_url']    = self::field( 'cabecalho', self::TYPE_URL, __( 'Instagram', 'ohayo-cap-connector' ), array( 'default' => '', 'help' => __( 'Para onde vai o link "@instagram" do rodapé. Vazio: o link leva para a seção A galera.', 'ohayo-cap-connector' ) ) );
 
-		// 10 · Aviso da loja.
+		// 11 · Aviso da loja.
 		$f['notice_kicker']      = self::field( 'aviso', self::TYPE_TEXT, __( 'Linha de cima', 'ohayo-cap-connector' ), array( 'default' => 'Indo pra loja', 'required' => true, 'max' => 24 ) );
 		$f['notice_title']       = self::field( 'aviso', self::TYPE_TEXT, __( 'Título', 'ohayo-cap-connector' ), array( 'default' => 'Você vai pra loja da Capitão Onigiri', 'required' => true, 'max' => 60 ) );
 		$f['notice_items']       = self::field( 'aviso', self::TYPE_LINES, __( 'Itens da lista', 'ohayo-cap-connector' ), array( 'default' => array( 'A Ohayo é uma marca da Capitão Onigiri.', 'As peças são vendidas e entregues pela loja da Cap.', 'Pode confiar: é a casa da gente.' ), 'required' => true, 'max' => 80, 'min_items' => 1, 'max_items' => 4, 'help' => __( 'Um item por linha, de 1 a 4, até 80 caracteres cada.', 'ohayo-cap-connector' ) ) );
@@ -275,12 +319,12 @@ final class Schema {
 		$f['notice_cancel']      = self::field( 'aviso', self::TYPE_TEXT, __( 'Botão de ficar', 'ohayo-cap-connector' ), array( 'default' => 'Fica aqui', 'required' => true, 'max' => 24 ) );
 		$f['notice_close_label'] = self::field( 'aviso', self::TYPE_TEXT, __( 'Texto do botão de fechar (leitor de tela)', 'ohayo-cap-connector' ), array( 'default' => 'Fechar e ficar na Ohayo', 'required' => true, 'max' => 40 ) );
 
-		// 11 · Busca e compartilhamento.
+		// 12 · Busca e compartilhamento.
 		$f['meta_title']       = self::field( 'busca', self::TYPE_TEXT, __( 'Título da página (SEO)', 'ohayo-cap-connector' ), array( 'default' => 'Ohayo — Chegou a galera', 'required' => true, 'max' => 60 ) );
 		$f['meta_description'] = self::field( 'busca', self::TYPE_TEXTAREA, __( 'Descrição da página (SEO)', 'ohayo-cap-connector' ), array( 'default' => 'Drop 03 tá no ar: camisetas metal, peso de fanzine, modelagem que veste todo mundo.', 'required' => true, 'max' => 160 ) );
 		$f['og_image_id']      = self::field( 'busca', self::TYPE_IMAGE, __( 'Imagem de compartilhamento (1200×630)', 'ohayo-cap-connector' ), array( 'default' => 0 ) );
 
-		// 12 · Loja e ajustes.
+		// 13 · Loja e ajustes.
 		$f['store_url']      = self::field( 'loja', self::TYPE_URL, __( 'URL da loja', 'ohayo-cap-connector' ), array( 'default' => '', 'help' => __( 'Vazio usa a página da loja do WooCommerce.', 'ohayo-cap-connector' ) ) );
 		$f['player_enabled'] = self::field( 'loja', self::TYPE_BOOL, __( 'Mostrar o player flutuante', 'ohayo-cap-connector' ), array( 'default' => true ) );
 		$f['allowed_origin'] = self::field( 'loja', self::TYPE_ORIGINS, __( 'Origem permitida (CORS)', 'ohayo-cap-connector' ), array( 'default' => array(), 'help' => __( 'Um site por linha, só protocolo e domínio. Ex.: https://ohayo.com.br. Só essas origens leem a API pelo navegador.', 'ohayo-cap-connector' ) ) );
@@ -301,6 +345,33 @@ final class Schema {
 			$line .= ' | ' . $url;
 		}
 		return $line;
+	}
+
+	/**
+	 * Modo protagonista as the site shows it today: water, fire and wind, each with its bundled photo (`slot`).
+	 *
+	 * @return array<int, array{image: int, slot: string, caption: string, element: string}>
+	 */
+	public static function protag_default_items(): array {
+		return array(
+			array( 'image' => 0, 'slot' => 'protag_water', 'caption' => '01 · Água — dragão', 'element' => 'water' ),
+			array( 'image' => 0, 'slot' => 'protag_fire', 'caption' => '02 · Fogo — anel', 'element' => 'fire' ),
+			array( 'image' => 0, 'slot' => 'protag_wind', 'caption' => '03 · Vento — corte', 'element' => 'wind' ),
+		);
+	}
+
+	/**
+	 * A galera as the site shows it today: four photos and four provisional ones, each with its bundled photo (`slot`).
+	 *
+	 * @return array<int, array{image: int, slot: string, caption: string, element: string}>
+	 */
+	public static function galera_default_items(): array {
+		$captions = array( 'Festa em casa', 'Sofá das pelúcias', 'Fila do rolê', 'Espelho do quarto', '[Lookinho de cliente]', '[Lookinho de cliente]', '[Lookinho de cliente]', '[Lookinho de cliente]' );
+		$items    = array();
+		foreach ( $captions as $i => $caption ) {
+			$items[] = array( 'image' => 0, 'slot' => 'snap_' . ( $i + 1 ), 'caption' => $caption, 'element' => '' );
+		}
+		return $items;
 	}
 
 	/** @return array<string, mixed> field id => default. */

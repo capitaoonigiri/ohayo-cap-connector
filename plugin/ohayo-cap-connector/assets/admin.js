@@ -81,93 +81,132 @@
 	} );
 
 
-	// The galera grid: reorder by drag or arrows, pick several photos at once, drop files to upload them to the library.
-	var gallery = document.querySelector( '[data-gallery]' );
+	// List editors (DVB-725, DVB-726): link lists ([data-links]) and photo lists ([data-photos]). Each row posts as
+	// ohayo[id][n][key]; after every add, delete, move or restore the rows are renumbered so the order posted is the order
+	// shown. "Restaurar padrão" rebuilds the list from the plugin's defaults (nothing is saved until "Salvar").
+	var attachmentSrc = function ( attachment ) {
+		return ( attachment.sizes && attachment.sizes.medium ? attachment.sizes.medium : attachment ).url;
+	};
 
-	if ( gallery ) {
-		var slots = Array.prototype.slice.call( gallery.querySelectorAll( '[data-slot]' ) );
+	function setupList( box ) {
+		var id = box.dataset.links || box.dataset.photos;
+		var isPhotos = !! box.dataset.photos;
+		var rowsBox = box.querySelector( '[data-rows]' );
+		var template = box.querySelector( 'template[data-row-template]' );
+		var max = parseInt( box.dataset.max, 10 ) || 0;
+		var addBtn = box.querySelector( isPhotos ? '[data-photos-add]' : '[data-rep-add]' );
 		var dragFrom = null;
 
-		var slotParts = function ( slot ) {
-			return {
-				id: slot.querySelector( 'input[type="hidden"]' ),
-				caption: slot.querySelector( 'input[type="text"]' ),
-				img: slot.querySelector( 'img' ),
-				note: slot.querySelector( '.oc-slot__note' ),
-				clear: slot.querySelector( '[data-slot-clear]' ),
-				busy: slot.querySelector( '.oc-slot__busy' ),
-			};
+		var rows = function () {
+			return Array.prototype.slice.call( rowsBox.querySelectorAll( ':scope > [data-row]' ) );
+		};
+		var field = function ( row, key ) {
+			return row.querySelector( '[data-k="' + key + '"]' );
 		};
 
-		// A slot shows its own photo of the site while no attachment is chosen.
-		var paint = function ( slot, src ) {
-			var p = slotParts( slot );
-			var chosen = p.id.value !== '' && p.id.value !== '0';
-			var shown = chosen ? src : ( slot.dataset.default || '' );
-			p.img.src = shown;
-			p.img.hidden = ! shown;
-			p.note.hidden = chosen;
-			p.clear.hidden = ! chosen;
-		};
-
-		var setPhoto = function ( slot, id, src ) {
-			slotParts( slot ).id.value = String( id );
-			paint( slot, src );
+		var renumber = function () {
+			rows().forEach( function ( row, n ) {
+				row.querySelectorAll( '[name]' ).forEach( function ( input ) {
+					input.name = input.name.replace( /^ohayo\[[^\]]+\]\[[^\]]*\]/, 'ohayo[' + id + '][' + n + ']' );
+				} );
+				var number = row.querySelector( '[data-n]' );
+				if ( number ) {
+					number.textContent = String( n + 1 );
+				}
+			} );
+			if ( addBtn ) {
+				addBtn.disabled = max > 0 && rows().length >= max;
+			}
 			refresh();
 		};
 
-		var chosenSrc = function ( slot ) {
-			var p = slotParts( slot );
-			return p.id.value !== '0' && p.id.value !== '' ? p.img.src : '';
+		// A photo card shows the chosen attachment, or the site's own photo of its slot while none is chosen.
+		var paint = function ( row, src, isDefault ) {
+			var img = row.querySelector( 'img' );
+			var note = row.querySelector( '.oc-slot__note' );
+			img.src = src || '';
+			img.hidden = ! src;
+			note.hidden = ! isDefault;
 		};
 
-		var swap = function ( a, b ) {
-			if ( a === b ) {
+		var addRow = function ( values ) {
+			if ( max > 0 && rows().length >= max ) {
+				return null;
+			}
+			var holder = document.createElement( 'div' );
+			holder.innerHTML = template.innerHTML.trim();
+			var row = holder.firstElementChild;
+			rowsBox.appendChild( row );
+			wireRow( row );
+			Object.keys( values || {} ).forEach( function ( key ) {
+				var input = field( row, key );
+				if ( ! input ) {
+					return;
+				}
+				if ( input.type === 'checkbox' ) {
+					input.checked = !! values[ key ];
+				} else {
+					input.value = values[ key ] === undefined || values[ key ] === null ? '' : String( values[ key ] );
+				}
+			} );
+			if ( isPhotos ) {
+				paint( row, values && values.src ? values.src : '', !! ( values && values.slot && ! Number( values.image ) ) );
+			}
+			return row;
+		};
+
+		var move = function ( row, step ) {
+			var list = rows();
+			var at = list.indexOf( row ) + step;
+			if ( at < 0 || at >= list.length ) {
 				return;
 			}
-			var pa = slotParts( a );
-			var pb = slotParts( b );
-			var srcA = chosenSrc( a );
-			var srcB = chosenSrc( b );
-			var idA = pa.id.value;
-			var capA = pa.caption.value;
-			pa.id.value = pb.id.value;
-			pa.caption.value = pb.caption.value;
-			pb.id.value = idA;
-			pb.caption.value = capA;
-			paint( a, srcB );
-			paint( b, srcA );
-			refresh();
+			if ( step < 0 ) {
+				rowsBox.insertBefore( row, list[ at ] );
+			} else {
+				rowsBox.insertBefore( list[ at ], row );
+			}
+			renumber();
 		};
 
-		var attachmentSrc = function ( attachment ) {
-			return ( attachment.sizes && attachment.sizes.medium ? attachment.sizes.medium : attachment ).url;
-		};
-
-		// Library picker: one slot (Trocar) or many at once (fills from the first slot on).
-		var openPicker = function ( startAt, multiple ) {
+		var openPicker = function ( row ) {
 			var frame = wp.media( {
-				title: multiple ? window.ohayoCap.many : window.ohayoCap.pick,
+				title: row ? window.ohayoCap.pick : window.ohayoCap.many,
 				button: { text: window.ohayoCap.choose },
 				library: { type: 'image' },
-				multiple: multiple ? 'add' : false,
+				multiple: row ? false : 'add',
 			} );
 			frame.on( 'select', function () {
 				var picked = frame.state().get( 'selection' ).toJSON();
-				picked.slice( 0, slots.length - startAt ).forEach( function ( attachment, i ) {
-					setPhoto( slots[ startAt + i ], attachment.id, attachmentSrc( attachment ) );
+				if ( row ) {
+					field( row, 'image' ).value = String( picked[ 0 ].id );
+					paint( row, attachmentSrc( picked[ 0 ] ), false );
+					refresh();
+					return;
+				}
+				picked.forEach( function ( attachment ) {
+					var added = addRow( { image: attachment.id, src: attachmentSrc( attachment ), caption: attachment.caption || attachment.title || '' } );
+					if ( added && field( added, 'caption' ) && field( added, 'caption' ).maxLength > 0 ) {
+						field( added, 'caption' ).value = field( added, 'caption' ).value.slice( 0, field( added, 'caption' ).maxLength );
+					}
 				} );
+				renumber();
 			} );
 			frame.open();
 		};
 
-		// Drop of files from the computer: upload each one to the WordPress library, then put it in a slot.
-		var upload = function ( file, slot ) {
-			var p = slotParts( slot );
+		// Files dropped from the computer: upload each one to the WordPress library, then add it as a new photo.
+		var upload = function ( file ) {
+			var row = addRow( { caption: '' } );
+			if ( ! row ) {
+				return Promise.resolve();
+			}
+			renumber();
+			var busy = row.querySelector( '.oc-slot__busy' );
 			var body = new FormData();
 			body.append( 'file', file, file.name );
-			p.busy.hidden = false;
-			p.busy.textContent = window.ohayoCap.busy;
+			busy.hidden = false;
+			busy.textContent = window.ohayoCap.busy;
 			return fetch( window.ohayoCap.upload, { method: 'POST', headers: { 'X-WP-Nonce': window.ohayoCap.nonce }, body: body, credentials: 'same-origin' } )
 				.then( function ( response ) {
 					return response.json().then( function ( data ) {
@@ -179,78 +218,146 @@
 				} )
 				.then( function ( media ) {
 					var sizes = media.media_details && media.media_details.sizes;
-					setPhoto( slot, media.id, sizes && sizes.medium ? sizes.medium.source_url : media.source_url );
+					field( row, 'image' ).value = String( media.id );
+					paint( row, sizes && sizes.medium ? sizes.medium.source_url : media.source_url, false );
+					refresh();
 				} )
 				.catch( function ( error ) {
+					row.remove();
+					renumber();
 					window.alert( error.message || window.ohayoCap.failed );
 				} )
 				.then( function () {
-					p.busy.hidden = true;
+					busy.hidden = true;
 				} );
 		};
 
-		gallery.querySelector( '[data-gallery-many]' ).addEventListener( 'click', function () {
-			openPicker( 0, true );
-		} );
-
-		slots.forEach( function ( slot, index ) {
-			slot.querySelector( '[data-slot-pick]' ).addEventListener( 'click', function () {
-				openPicker( index, false );
+		function wireRow( row ) {
+			row.querySelector( '[data-rep-del]' ).addEventListener( 'click', function () {
+				row.remove();
+				renumber();
 			} );
-			slot.querySelector( '[data-slot-clear]' ).addEventListener( 'click', function () {
-				setPhoto( slot, 0, '' );
+			row.querySelector( '[data-rep-up]' ).addEventListener( 'click', function () {
+				move( row, -1 );
 			} );
-			slot.querySelector( '[data-slot-left]' ).addEventListener( 'click', function () {
-				if ( index > 0 ) {
-					swap( slot, slots[ index - 1 ] );
-				}
+			row.querySelector( '[data-rep-down]' ).addEventListener( 'click', function () {
+				move( row, 1 );
 			} );
-			slot.querySelector( '[data-slot-right]' ).addEventListener( 'click', function () {
-				if ( index < slots.length - 1 ) {
-					swap( slot, slots[ index + 1 ] );
-				}
+			if ( ! isPhotos ) {
+				return;
+			}
+			row.querySelector( '[data-slot-pick]' ).addEventListener( 'click', function () {
+				openPicker( row );
 			} );
-
-			slot.addEventListener( 'dragstart', function ( event ) {
+			row.addEventListener( 'dragstart', function ( event ) {
 				// Text selection inside the caption must not start a card drag.
-				if ( event.target !== slot ) {
+				if ( event.target !== row ) {
 					return;
 				}
-				dragFrom = slot;
-				slot.classList.add( 'is-dragging' );
+				dragFrom = row;
+				row.classList.add( 'is-dragging' );
 				event.dataTransfer.effectAllowed = 'move';
-				event.dataTransfer.setData( 'text/plain', String( index + 1 ) );
+				event.dataTransfer.setData( 'text/plain', 'ohayo-row' );
 			} );
-			slot.addEventListener( 'dragend', function () {
+			row.addEventListener( 'dragend', function () {
 				dragFrom = null;
-				slots.forEach( function ( node ) {
+				rows().forEach( function ( node ) {
 					node.classList.remove( 'is-dragging', 'is-over' );
 				} );
 			} );
-			slot.addEventListener( 'dragover', function ( event ) {
-				event.preventDefault();
-				slot.classList.add( 'is-over' );
+			row.addEventListener( 'dragover', function ( event ) {
+				if ( dragFrom ) {
+					event.preventDefault();
+					row.classList.add( 'is-over' );
+				}
 			} );
-			slot.addEventListener( 'dragleave', function () {
-				slot.classList.remove( 'is-over' );
+			row.addEventListener( 'dragleave', function () {
+				row.classList.remove( 'is-over' );
 			} );
-			slot.addEventListener( 'drop', function ( event ) {
+			row.addEventListener( 'drop', function ( event ) {
+				if ( ! dragFrom || dragFrom === row ) {
+					return;
+				}
 				event.preventDefault();
-				slot.classList.remove( 'is-over' );
+				event.stopPropagation();
+				row.classList.remove( 'is-over' );
+				var list = rows();
+				rowsBox.insertBefore( dragFrom, list.indexOf( dragFrom ) < list.indexOf( row ) ? row.nextSibling : row );
+				renumber();
+			} );
+		}
+
+		rows().forEach( wireRow );
+
+		if ( isPhotos ) {
+			addBtn.addEventListener( 'click', function () {
+				openPicker( null );
+			} );
+			box.addEventListener( 'dragover', function ( event ) {
+				if ( ! dragFrom ) {
+					event.preventDefault();
+					box.classList.add( 'is-dropping' );
+				}
+			} );
+			box.addEventListener( 'dragleave', function ( event ) {
+				if ( ! box.contains( event.relatedTarget ) ) {
+					box.classList.remove( 'is-dropping' );
+				}
+			} );
+			box.addEventListener( 'drop', function ( event ) {
+				box.classList.remove( 'is-dropping' );
+				if ( dragFrom ) {
+					return;
+				}
+				event.preventDefault();
 				var files = Array.prototype.filter.call( event.dataTransfer.files || [], function ( file ) {
 					return /^image\//.test( file.type );
 				} );
-				if ( dragFrom ) {
-					swap( dragFrom, slot );
-				} else if ( files.length ) {
-					// Several files fill this slot and the next ones, one after another.
-					files.slice( 0, slots.length - index ).reduce( function ( chain, file, i ) {
-						return chain.then( function () {
-							return upload( file, slots[ index + i ] );
-						} );
-					}, Promise.resolve() );
+				files.reduce( function ( chain, file ) {
+					return chain.then( function () {
+						return upload( file );
+					} );
+				}, Promise.resolve() );
+			} );
+		} else {
+			addBtn.addEventListener( 'click', function () {
+				var row = addRow( { label: '', href: '', store: false } );
+				renumber();
+				if ( row ) {
+					field( row, 'label' ).focus();
 				}
 			} );
+		}
+
+		box.querySelector( '[data-rep-reset]' ).addEventListener( 'click', function () {
+			if ( ! window.confirm( window.ohayoCap.restore ) ) {
+				return;
+			}
+			rows().forEach( function ( row ) {
+				row.remove();
+			} );
+			JSON.parse( box.dataset.defaults || '[]' ).forEach( function ( values ) {
+				addRow( values );
+			} );
+			renumber();
+		} );
+
+		renumber();
+	}
+
+	// What a list holds right now, for the sketch.
+	function listRows( id ) {
+		var box = document.querySelector( '[data-links="' + id + '"], [data-photos="' + id + '"]' );
+		if ( ! box ) {
+			return [];
+		}
+		return Array.prototype.map.call( box.querySelectorAll( '[data-rows] > [data-row]' ), function ( row ) {
+			var get = function ( key ) {
+				var input = row.querySelector( '[data-k="' + key + '"]' );
+				return input ? input.value.trim() : '';
+			};
+			var img = row.querySelector( 'img' );
+			return { label: get( 'label' ), href: get( 'href' ), caption: get( 'caption' ), src: img && ! img.hidden ? img.src : '' };
 		} );
 	}
 
@@ -311,11 +418,37 @@
 		} );
 		document.querySelectorAll( '[data-bind-links]' ).forEach( function ( box ) {
 			box.textContent = '';
-			lines( box.dataset.bindLinks ).forEach( function ( line ) {
+			listRows( box.dataset.bindLinks ).forEach( function ( row ) {
+				if ( ! row.label ) {
+					return;
+				}
 				var link = document.createElement( 'span' );
 				link.className = 'oc-link';
-				link.textContent = line.split( '|' )[ 0 ].trim();
+				link.textContent = row.label;
 				box.appendChild( link );
+			} );
+		} );
+		document.querySelectorAll( '[data-bind-photos]' ).forEach( function ( box ) {
+			var photos = listRows( box.dataset.bindPhotos ).filter( function ( row ) {
+				return row.src && row.caption;
+			} );
+			var limit = parseInt( box.dataset.limit, 10 ) || photos.length;
+			box.textContent = '';
+			photos.slice( 0, limit ).forEach( function ( row ) {
+				var figure = document.createElement( 'figure' );
+				var img = document.createElement( 'img' );
+				var caption = document.createElement( 'figcaption' );
+				figure.className = box.dataset.itemClass || '';
+				img.src = row.src;
+				img.alt = '';
+				caption.className = box.dataset.captionClass || 'oc-label';
+				caption.textContent = row.caption;
+				figure.appendChild( img );
+				figure.appendChild( caption );
+				box.appendChild( figure );
+			} );
+			document.querySelectorAll( '[data-bind-pages="' + box.dataset.bindPhotos + '"]' ).forEach( function ( node ) {
+				node.textContent = '1 / ' + Math.max( 1, Math.ceil( photos.length / 4 ) );
 			} );
 		} );
 		document.querySelectorAll( '[data-bind-tracks]' ).forEach( function ( box ) {
@@ -361,23 +494,14 @@
 		document.querySelectorAll( '[data-bind-date-part]' ).forEach( function ( node ) {
 			node.textContent = when[ node.dataset.bindDatePart ];
 		} );
-		document.querySelectorAll( '[data-snap]' ).forEach( function ( snap ) {
-			snap.hidden = ! value( 'galera_snap_' + snap.dataset.snap + '_caption' );
-		} );
 		// Photos follow the image fields (the picker's thumbnail, or the site's photo while none is chosen).
 		document.querySelectorAll( '[data-bind-img]' ).forEach( function ( node ) {
 			var input = document.getElementById( 'ohayo-' + node.dataset.bindImg );
-			var holder = input ? input.closest( '[data-image-field], [data-slot]' ) : null;
+			var holder = input ? input.closest( '[data-image-field]' ) : null;
 			var thumb = holder ? holder.querySelector( 'img' ) : null;
 			if ( thumb && ! thumb.hidden && thumb.getAttribute( 'src' ) ) {
 				node.src = thumb.src;
 			}
-		} );
-		document.querySelectorAll( '[data-bind-pages="galera"]' ).forEach( function ( node ) {
-			var second = [ 5, 6, 7, 8 ].some( function ( n ) {
-				return value( 'galera_snap_' + n + '_caption' );
-			} );
-			node.textContent = '1 / ' + ( second ? 2 : 1 );
 		} );
 	}
 
@@ -400,7 +524,7 @@
 		if ( ! id ) {
 			return;
 		}
-		document.querySelectorAll( '[data-bind="' + id + '"], [data-bind-chips="' + id + '"], [data-bind-ticker="' + id + '"], [data-bind-lines="' + id + '"], [data-bind-links="' + id + '"], [data-bind-tracks="' + id + '"], [data-bind-img="' + id + '"]' ).forEach( function ( node ) {
+		document.querySelectorAll( '[data-bind="' + id + '"], [data-bind-chips="' + id + '"], [data-bind-ticker="' + id + '"], [data-bind-lines="' + id + '"], [data-bind-links="' + id + '"], [data-bind-photos="' + id + '"], [data-bind-tracks="' + id + '"], [data-bind-img="' + id + '"]' ).forEach( function ( node ) {
 			node.classList.add( 'is-focus' );
 		} );
 		if ( id === 'event_starts_at' ) {
@@ -415,9 +539,17 @@
 		}
 	}
 
+	// Set up after everything the sketch needs is defined (a list renumbers, then refreshes the sketch).
+	document.querySelectorAll( '[data-links], [data-photos]' ).forEach( setupList );
+
 	if ( form ) {
 		form.addEventListener( 'input', refresh );
 		form.addEventListener( 'focusin', function ( event ) {
+			var list = event.target.closest( '[data-links], [data-photos]' );
+			if ( list ) {
+				mark( list.dataset.links || list.dataset.photos );
+				return;
+			}
 			mark( event.target.id ? event.target.id.replace( /^ohayo-/, '' ) : '' );
 		} );
 		form.addEventListener( 'focusout', function () {
