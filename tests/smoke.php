@@ -6,7 +6,11 @@
 
 use OhayoCap\Core\Cache;
 use OhayoCap\Core\Logger;
+use OhayoCap\Admin\PollPage;
 use OhayoCap\Landing\Service as LandingService;
+use OhayoCap\Poll\Repository as PollRepository;
+use OhayoCap\Poll\Schema as PollSchema;
+use OhayoCap\Poll\Service as PollService;
 use OhayoCap\Settings\Defaults;
 use OhayoCap\Settings\Repository;
 use OhayoCap\Settings\Schema;
@@ -86,7 +90,7 @@ $check( 'cache miss after flush', null === $cache->get( 'probe' ) );
 $service->save( $valid );
 $entry   = $landing->get();
 $payload = $entry['payload'];
-$check( 'landing: version and every section of the landing is served', 'ohayo/v1' === $payload['version'] && array( 'version', 'updatedAt', 'settings', 'meta', 'ticker', 'splash', 'hero', 'drop', 'protagonista', 'trilha', 'galera', 'event', 'signup', 'sisterBrand', 'footer', 'storeNotice' ) === array_keys( $payload ) );
+$check( 'landing: version and every section of the landing is served', 'ohayo/v1' === $payload['version'] && array( 'version', 'updatedAt', 'settings', 'meta', 'ticker', 'splash', 'hero', 'drop', 'protagonista', 'trilha', 'galera', 'event', 'signup', 'sisterBrand', 'header', 'footer', 'storeNotice' ) === array_keys( $payload ) );
 $check( 'landing: reflects the saved settings', 'Texto do topo.' === $payload['hero']['body'] && 'Drop 03 tá no ar.' === $payload['meta']['description'] && $valid['ticker'] === $payload['ticker'] );
 $check( 'landing: storeUrl falls back to the shop page', wc_get_page_permalink( 'shop' ) === $payload['settings']['storeUrl'] && true === $payload['settings']['playerEnabled'] );
 $check( 'landing: updatedAt is stamped on save', is_string( $payload['updatedAt'] ) && false !== strtotime( $payload['updatedAt'] ) );
@@ -200,11 +204,12 @@ $ids = array_keys( Schema::fields() );
 $legacy_ids = array( 'category', 'allowed_origin', 'store_url', 'playlist_url', 'instagram_url', 'player_enabled', 'meta_title', 'meta_description', 'ticker', 'hero_kicker', 'hero_title', 'hero_figcaption', 'hero_heading', 'hero_body', 'hero_cta_signup', 'hero_cta_store', 'cap_message_label', 'cap_message_body', 'og_image_id', 'sister_logo_id', 'footer_links' );
 $missing    = array_diff( $legacy_ids, $ids );
 $check( 'schema: every field that existed before still exists (saved settings keep working)' . ( $missing ? ' - missing: ' . implode( ', ', $missing ) : '' ), array() === $missing );
-$check( 'schema: tabs follow the page order', array( 'splash', 'topo', 'drop', 'protagonista', 'trilha', 'galera', 'role', 'cadastro', 'rodape', 'aviso', 'busca', 'loja' ) === array_keys( Schema::groups() ) );
+$check( 'schema: tabs follow the page order', array( 'splash', 'topo', 'drop', 'protagonista', 'trilha', 'galera', 'role', 'cadastro', 'rodape', 'cabecalho', 'aviso', 'busca', 'loja' ) === array_keys( Schema::groups() ) );
+$check( 'schema: header and footer have their own tab (DVB-725)', array( 'cabecalho' ) === array_values( array_unique( array_map( static fn ( string $id ): string => Schema::fields()[ $id ]['group'], array( 'header_nav', 'header_store_label', 'footer_sign', 'footer_links', 'footer_tagline', 'instagram_url' ) ) ) ) );
 $check( 'schema: every field belongs to a tab', array() === array_diff( array_column( Schema::fields(), 'group' ), array_keys( Schema::groups() ) ) );
 $check( 'schema: the ticker is in the top tab, with the splash noted in its help', 'topo' === Schema::fields()['ticker']['group'] && str_contains( Schema::fields()['ticker']['help'], 'splash' ) );
 $check( 'schema: the page map only points at tabs that exist', array() === array_diff( array_filter( array_column( Schema::page_map(), 'group' ) ), array_keys( Schema::groups() ) ) );
-$check( 'schema: the page map starts at the splash, covers every tab that is a section and ends at the store notice', 'Splash' === Schema::page_map()[0]['label'] && 'Aviso da loja' === Schema::page_map()[ count( Schema::page_map() ) - 1 ]['label'] && array() === array_diff( array( 'splash', 'topo', 'drop', 'protagonista', 'trilha', 'galera', 'role', 'cadastro', 'rodape', 'aviso' ), array_column( Schema::page_map(), 'group' ) ) );
+$check( 'schema: the page map starts at the splash, covers every tab that is a section and ends at the store notice', 'Splash' === Schema::page_map()[0]['label'] && 'Aviso da loja' === Schema::page_map()[ count( Schema::page_map() ) - 1 ]['label'] && array() === array_diff( array( 'splash', 'topo', 'drop', 'protagonista', 'trilha', 'galera', 'role', 'cadastro', 'rodape', 'cabecalho', 'aviso' ), array_column( Schema::page_map(), 'group' ) ) );
 $check( 'schema: every field reaches the landing now (nothing is marked em breve)', array() === array_filter( array_column( Schema::fields(), 'live' ), static fn ( $live ): bool => ! $live ) );
 $check( 'schema: no tab is em breve', array() === array_filter( array_keys( Schema::groups() ), static fn ( string $g ): bool => ! Schema::group_is_live( $g ) ) );
 
@@ -301,7 +306,36 @@ $check( 'tracks: a bad duration, a non-Spotify link, a missing artist and 13 tra
 $check( 'tracks: a duration over an hour or of zero is rejected', isset( $bad( array( 'trilha_tracks' => "A | B | 3601\nC | D" ) )['trilha_tracks'] ) && isset( $bad( array( 'trilha_tracks' => "A | B | 0\nC | D" ) )['trilha_tracks'] ) );
 $check( 'links: @loja and @instagram are accepted (any case), a made-up @token is not', array() === $bad( array( 'footer_links' => "Loja | @LOJA | loja\nInsta | @instagram" ) ) && isset( $bad( array( 'footer_links' => 'Algo | @foo' ) )['footer_links'] ) && isset( $bad( array( 'footer_links' => 'Algo | javascript:alert(1)' ) )['footer_links'] ) );
 $check( 'lists: the Marca irma text takes 1 to 3 paragraphs and the notice 1 to 4 items', isset( $bad( array( 'sister_paragraphs' => "a\nb\nc\nd" ) )['sister_paragraphs'] ) && isset( $bad( array( 'notice_items' => "1\n2\n3\n4\n5" ) )['notice_items'] ) && array() === $bad( array( 'sister_paragraphs' => "a\nb", 'notice_items' => '1' ) ) );
-$check( 'galera: photos 1 to 4 need a caption, 5 to 8 do not', isset( $bad( array( 'galera_snap_1_caption' => '' ) )['galera_snap_1_caption'] ) && array() === $bad( array( 'galera_snap_6_caption' => '' ) ) );
+
+// Photo lists (DVB-726): any count within the limits, in the order posted, each photo with a caption.
+$slot  = static fn ( string $key, string $caption, string $element = '' ): array => array( 'image' => '0', 'slot' => $key, 'caption' => $caption, 'element' => $element );
+$three = $service->validate( array_merge( $base, array( 'galera_items' => array( $slot( 'snap_3', 'Fila' ), array( 'image' => '0', 'slot' => '', 'caption' => '' ), $slot( 'snap_1', 'Festa' ), $slot( 'snap_2', 'Sofá' ) ) ) ) );
+$check( 'photos: a list of 3 saves in the order posted, an empty added row is skipped', array() === $three['errors'] && array( 'snap_3', 'snap_1', 'snap_2' ) === array_column( $three['values']['galera_items'], 'slot' ) );
+$check( 'photos: a photo without caption, an unknown slot only, an attachment that is not an image and 13 photos are rejected', isset( $bad( array( 'galera_items' => array( $slot( 'snap_1', '' ) ) ) )['galera_items'] ) && isset( $bad( array( 'galera_items' => array( array( 'image' => '99999999', 'slot' => '', 'caption' => 'x' ) ) ) )['galera_items'] ) && isset( $bad( array( 'galera_items' => array_fill( 0, 13, $slot( 'snap_1', 'x' ) ) ) )['galera_items'] ) && array() === $service->validate( array_merge( $base, array( 'galera_items' => array( array( 'image' => '0', 'slot' => 'nope', 'caption' => 'x' ) ) ) ) )['values']['galera_items'] );
+$check( 'photos: Modo protagonista takes 1 to 6 photos, a drawing may repeat, a missing drawing is rejected', array() === $bad( array( 'protag_items' => array( $slot( 'protag_fire', 'A', 'fire' ) ) ) ) && array() === $bad( array( 'protag_items' => array_fill( 0, 6, $slot( 'protag_fire', 'A', 'fire' ) ) ) ) && isset( $bad( array( 'protag_items' => array_fill( 0, 7, $slot( 'protag_fire', 'A', 'fire' ) ) ) )['protag_items'] ) && isset( $bad( array( 'protag_items' => array( $slot( 'protag_fire', 'A', 'lava' ) ) ) )['protag_items'] ) );
+$check( 'photos: a caption over its limit is rejected (24 in A galera, 32 in Modo protagonista)', isset( $bad( array( 'galera_items' => array( $slot( 'snap_1', str_repeat( 'x', 25 ) ) ) ) )['galera_items'] ) && array() === $bad( array( 'protag_items' => array( $slot( 'protag_fire', str_repeat( 'x', 32 ), 'fire' ) ) ) ) );
+update_option( Repository::OPTION, array( 'category' => 'ohayo-vazia-teste', 'galera_items' => array( $slot( 'snap_4', 'Espelho' ), $slot( 'snap_2', 'Sofá' ) ), 'protag_items' => array( $slot( 'protag_wind', 'Vento', 'wind' ), $slot( 'protag_wind', 'De novo', 'wind' ), $slot( 'protag_water', 'Água', 'water' ), $slot( 'protag_fire', 'Fogo', 'fire' ) ) ), false );
+$lists = $landing->build();
+$check( 'photos: the payload follows the list (2 snaps in A galera, 4 frames in Modo protagonista, wind twice)', array( 'Espelho', 'Sofá' ) === array_column( $lists['galera']['snaps'], 'caption' ) && str_ends_with( $lists['galera']['snaps'][0]['image']['src'], '/galera-espelho.jpg' ) && array( 'wind', 'wind', 'water', 'fire' ) === array_column( $lists['protagonista']['frames'], 'element' ) );
+update_option( Repository::OPTION, array( 'category' => 'ohayo-vazia-teste', 'galera_items' => array(), 'protag_items' => array() ), false );
+$restored = $landing->build();
+$check( 'photos: a list saved empty serves the site\'s photos again (8 snaps, water / fire / wind)', 8 === count( $restored['galera']['snaps'] ) && array( 'water', 'fire', 'wind' ) === array_column( $restored['protagonista']['frames'], 'element' ) );
+$check( 'photos: deleting every photo in the form saves and serves the defaults (no error)', array() === $bad( array( 'galera_items' => null, 'protag_items' => null ) ) );
+update_option( Repository::OPTION, array( 'category' => 'ohayo-vazia-teste', 'protag_fire_caption' => 'Fogo antigo', 'galera_snap_2_caption' => 'Sofá antigo', 'galera_snap_6_caption' => '', 'galera_snap_7_caption' => '' ), false );
+$migrated = $landing->build();
+$check( 'photos: settings saved before the lists (one field per photo) still show after the update', 'Fogo antigo' === $migrated['protagonista']['frames'][1]['caption'] && 3 === count( $migrated['protagonista']['frames'] ) && 'Sofá antigo' === $migrated['galera']['snaps'][1]['caption'] && 6 === count( $migrated['galera']['snaps'] ) );
+
+// Header and footer links (DVB-725): the list editor posts one row per link.
+$rows = $service->validate( array_merge( $base, array( 'footer_links' => array( array( 'label' => 'Loja', 'href' => '@loja', 'store' => '1' ), array( 'label' => '', 'href' => '' ), array( 'label' => 'Galeria', 'href' => '#galera' ) ) ) ) );
+$check( 'links: rows from the list editor parse, an empty added row is skipped, the store box is read', array() === $rows['errors'] && 2 === count( $rows['values']['footer_links'] ) && true === $rows['values']['footer_links'][0]['store'] && false === $rows['values']['footer_links'][1]['store'] );
+$check( 'links: a row with text and no link (or a bad one) is rejected, a header text over 24 characters too', isset( $bad( array( 'footer_links' => array( array( 'label' => 'Loja', 'href' => '' ) ) ) )['footer_links'] ) && isset( $bad( array( 'header_nav' => array( array( 'label' => 'x', 'href' => 'javascript:alert(1)' ) ) ) )['header_nav'] ) && isset( $bad( array( 'header_nav' => array( array( 'label' => str_repeat( 'x', 25 ), 'href' => '#drop' ) ) ) )['header_nav'] ) );
+$check( 'links: the header takes at most 6 links, the footer 10', isset( $bad( array( 'header_nav' => array_fill( 0, 7, array( 'label' => 'x', 'href' => '#drop' ) ) ) )['header_nav'] ) && isset( $bad( array( 'footer_links' => array_fill( 0, 11, array( 'label' => 'x', 'href' => '#drop' ) ) ) )['footer_links'] ) );
+$check( 'links: deleting every link saves (empty) and the list serves the plugin\'s links again', array() === $bad( array( 'footer_links' => null ) ) && array() === $service->validate( array_merge( $base, array( 'footer_links' => null ) ) )['values']['footer_links'] );
+update_option( Repository::OPTION, array( 'category' => 'ohayo-vazia-teste', 'header_nav' => array( array( 'label' => 'Loja', 'href' => '@loja', 'store' => true ), array( 'label' => 'Insta', 'href' => '@instagram', 'store' => false ) ), 'header_store_label' => 'Comprar' ), false );
+$head = $landing->build()['header'];
+$check( 'header: the payload has the nav (placeholders resolved) and the store button label', 'Comprar' === $head['storeLabel'] && 2 === count( $head['nav'] ) && $head['nav'][0]['href'] === $landing->build()['settings']['storeUrl'] && true === $head['nav'][0]['store'] && '#galera' === $head['nav'][1]['href'] );
+update_option( Repository::OPTION, array( 'category' => 'ohayo-vazia-teste', 'header_nav' => array() ), false );
+$check( 'header: a fresh install serves the four anchors and "Loja Cap Oniguiri"', array( '#drop', '#role', '#trilha', '#galera' ) === array_column( $landing->build()['header']['nav'], 'href' ) && 'Loja Cap Oniguiri' === $landing->build()['header']['storeLabel'] );
 
 // A required field saved empty (an older version saved the footer links empty) falls back to the default.
 update_option( Repository::OPTION, array( 'category' => 'ohayo-vazia-teste', 'footer_links' => array(), 'footer_sign' => '', 'hero_title' => 'Meu título' ), false );
@@ -374,6 +408,76 @@ $exportPage = new OhayoCap\Admin\SignupsPage( $signupsRepo );
 $exportPage->register_hooks();
 $check( 'admin: the export and delete actions are registered on admin-post', has_action( 'admin_post_' . OhayoCap\Admin\SignupsPage::ACTION_EXPORT ) && has_action( 'admin_post_' . OhayoCap\Admin\SignupsPage::ACTION_DELETE ) );
 
+// Poll (the splash question "Já conhece a Ohayo?"): table, write endpoint, aggregation, CSV.
+global $wpdb;
+PollSchema::maybe_install();
+$poll_table = PollSchema::table();
+$wpdb->query( "DELETE FROM {$poll_table}" );
+$poll_repo = new PollRepository();
+$poll      = new PollService( $poll_repo, $logger );
+if ( ! defined( 'OHAYO_POLL_SECRET' ) ) {
+	define( 'OHAYO_POLL_SECRET', 'smoke-test-secret-smoke-test-secret' );
+}
+$poll_secret = $poll->secret();
+$post_poll   = static function ( ?array $body, ?string $secret ) {
+	$request = new WP_REST_Request( 'POST', '/ohayo/v1/poll' );
+	$request->set_header( 'content-type', 'application/json' );
+	if ( null !== $secret ) {
+		$request->set_header( 'x-ohayo-secret', $secret );
+	}
+	if ( null !== $body ) {
+		$request->set_body( wp_json_encode( $body ) );
+	}
+	return rest_do_request( $request );
+};
+$uuid = static fn( int $n ): string => sprintf( '00000000-0000-4000-8000-%012d', $n );
+
+$check( 'poll: the table exists and the schema version is stored', $poll_table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $poll_table ) ) && PollSchema::VERSION === get_option( PollSchema::VERSION_OPTION ) );
+$check( 'poll: no secret is 401', 401 === $post_poll( array( 'visitorId' => $uuid( 1 ), 'answer' => 'yes' ), null )->get_status() );
+$check( 'poll: wrong secret is 401', 401 === $post_poll( array( 'visitorId' => $uuid( 1 ), 'answer' => 'yes' ), 'nope' )->get_status() );
+$check( 'poll: a wrong secret wrote nothing', 0 === (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$poll_table}" ) );
+
+$ok = $post_poll( array( 'visitorId' => $uuid( 1 ), 'answer' => 'yes', 'country' => 'br', 'region' => 'SP', 'city' => 'São Paulo' ), $poll_secret );
+$check( 'poll: a valid answer is 201 and recorded', 201 === $ok->get_status() && 'recorded' === $ok->get_data()['status'] );
+$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$poll_table} WHERE visitor_id = %s", $uuid( 1 ) ), ARRAY_A );
+$check( 'poll: the row has answer, upper-cased country, region and city, no IP column', 'yes' === $row['answer'] && 'BR' === $row['country'] && 'SP' === $row['region'] && 'São Paulo' === $row['city'] && 'landing' === $row['source'] && ! array_key_exists( 'ip', $row ) );
+
+$dup = $post_poll( array( 'visitorId' => $uuid( 1 ), 'answer' => 'no', 'country' => 'US' ), $poll_secret );
+$check( 'poll: the same visitor again is 200 duplicate and does not change the first answer', 200 === $dup->get_status() && 'duplicate' === $dup->get_data()['status'] && 1 === (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$poll_table}" ) && 'yes' === $wpdb->get_var( $wpdb->prepare( "SELECT answer FROM {$poll_table} WHERE visitor_id = %s", $uuid( 1 ) ) ) );
+
+foreach ( array(
+	'answer is not yes/no' => array( 'visitorId' => $uuid( 2 ), 'answer' => 'maybe' ),
+	'answer missing'       => array( 'visitorId' => $uuid( 2 ) ),
+	'visitor is not a UUID' => array( 'visitorId' => 'not-a-uuid', 'answer' => 'yes' ),
+	'visitor missing'      => array( 'answer' => 'yes' ),
+	'answer is an array'   => array( 'visitorId' => $uuid( 2 ), 'answer' => array( 'yes' ) ),
+) as $label => $body ) {
+	$check( "poll: invalid payload ($label) is 400", 400 === $post_poll( $body, $poll_secret )->get_status() );
+}
+$check( 'poll: a body that is not JSON is 400', 400 === $post_poll( null, $poll_secret )->get_status() );
+$check( 'poll: the invalid ones wrote nothing', 1 === (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$poll_table}" ) );
+
+$post_poll( array( 'visitorId' => $uuid( 2 ), 'answer' => 'no', 'country' => 'BR', 'region' => 'SP', 'city' => 'São Paulo' ), $poll_secret );
+$post_poll( array( 'visitorId' => $uuid( 3 ), 'answer' => 'yes', 'country' => 'BR', 'region' => 'RJ', 'city' => 'Niterói' ), $poll_secret );
+$post_poll( array( 'visitorId' => $uuid( 4 ), 'answer' => 'yes', 'country' => 'PT', 'region' => '11', 'city' => '<b>=HYPERLINK("x")</b>' ), $poll_secret );
+$post_poll( array( 'visitorId' => $uuid( 5 ), 'answer' => 'no' ), $poll_secret );
+$check( 'poll: totals', array( 'yes' => 3, 'no' => 2, 'total' => 5 ) === $poll_repo->totals() );
+$by_country = array_column( $poll_repo->by_place( 'country' ), null, 'country' );
+$check( 'poll: aggregation by country (BR 3 = 2 yes + 1 no, PT 1, unknown 1)', 3 === $by_country['BR']['total'] && 2 === $by_country['BR']['yes'] && 1 === $by_country['BR']['no'] && 1 === $by_country['PT']['total'] && 1 === $by_country['']['total'] );
+$by_region = array_column( $poll_repo->by_place( 'region' ), null, 'region' );
+$check( 'poll: aggregation by state', 2 === $by_region['SP']['total'] && 1 === $by_region['RJ']['total'] );
+$by_city = array_column( $poll_repo->by_place( 'city' ), null, 'city' );
+$check( 'poll: aggregation by city, biggest first', 2 === $by_city['São Paulo']['total'] && 'São Paulo' === $poll_repo->by_place( 'city' )[0]['city'] );
+$check( 'poll: tags are stripped from a city', isset( $by_city['=HYPERLINK("x")'] ) );
+$check( 'poll: a date range with no rows gives zero', 0 === $poll_repo->totals( '2000-01-01 00:00:00', '2000-01-02 00:00:00' )['total'] && 5 === $poll_repo->totals( '2000-01-01 00:00:00', '2999-01-01 00:00:00' )['total'] );
+$range = ( new PollPage( $poll_repo ) )->range( '2026-12-01', '2026-12-01' );
+$check( 'poll: the date filter makes a one-day window and ignores junk', '2026-12-01' === $range['from_input'] && 86400 === strtotime( $range['to'] ) - strtotime( $range['from'] ) && '' === ( new PollPage( $poll_repo ) )->range( 'x', '2026-02-31' )['from'] );
+
+$csv = PollPage::csv( $poll_repo->recent( '', '', 100 ) );
+$check( 'poll csv: UTF-8 BOM, header and one line per answer', 0 === strpos( $csv, "\xEF\xBB\xBFdata_hora,resposta,pais,estado,cidade,origem,visitor_id" ) && 6 === count( array_filter( explode( "\n", $csv ) ) ) );
+$check( 'poll csv: accents survive and answers read Sim/Não', false !== strpos( $csv, 'São Paulo' ) && false !== strpos( $csv, ',Sim,' ) && false !== strpos( $csv, ',Não,' ) );
+$check( 'poll csv: formulas are neutralised', false !== strpos( $csv, "'=HYPERLINK" ) && "'=1+1" === PollPage::cell( '=1+1' ) && "'@SUM(A1)" === PollPage::cell( '@SUM(A1)' ) && "'-2" === PollPage::cell( '-2' ) && "'+3" === PollPage::cell( '+3' ) && 'São Paulo' === PollPage::cell( 'São Paulo' ) );
+
 // Release (DVB-712): the version is the same in the header and in the constant, and uninstall removes what the plugin wrote.
 $headerData = get_plugin_data( OHAYO_CAP_FILE, false, false );
 $check( 'release: the plugin header version equals OHAYO_CAP_VERSION', '' !== $headerData['Version'] && OHAYO_CAP_VERSION === $headerData['Version'] );
@@ -395,6 +499,9 @@ $check( 'uninstall: the sign-ups table is gone', null === $wpdb->get_var( $wpdb-
 SignupsSchema::install(); // Leave the table in place for the other checks and the real run.
 $check( 'uninstall: another plugin\'s transient is left alone', 'keep' === get_transient( 'someone_elses_transient' ) );
 delete_transient( 'someone_elses_transient' );
+$check( 'uninstall: the poll answers table and its version are gone', null === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $poll_table ) ) && false === get_option( PollSchema::VERSION_OPTION ) );
+PollSchema::maybe_install(); // The plugin stays installed in this container: bring the table back.
+$check( 'poll: the table is created again when the version is missing', $poll_table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $poll_table ) ) );
 
 if ( null === $stored ) {
 	delete_option( Repository::OPTION );

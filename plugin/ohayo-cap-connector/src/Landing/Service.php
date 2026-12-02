@@ -99,6 +99,7 @@ class Service {
 			'event'        => $this->event( $s ),
 			'signup'       => $this->signup( $s ),
 			'sisterBrand'  => $this->sister_brand( $s, $store ),
+			'header'       => $this->header( $s, $store ),
 			'footer'       => $this->footer( $s, $store ),
 			'storeNotice'  => $this->store_notice( $s ),
 		);
@@ -189,11 +190,12 @@ class Service {
 	 */
 	private function protagonista( array $s ): array {
 		$frames = array();
-		foreach ( array( 'water', 'fire', 'wind' ) as $element ) {
+		foreach ( $this->photos( $s['protag_items'] ) as $i => $item ) {
 			$frames[] = array(
-				'element' => $element,
-				'image'   => Images::resolve( (int) $s[ "protag_{$element}_image" ], "protag_$element" ),
-				'caption' => (string) $s[ "protag_{$element}_caption" ],
+				// Older lists may have no drawing: they take water, fire and wind in turn.
+				'element' => in_array( $item['element'], Schema::ELEMENTS, true ) ? $item['element'] : Schema::ELEMENTS[ $i % 3 ],
+				'image'   => $item['image'],
+				'caption' => $item['caption'],
 			);
 		}
 		return array(
@@ -201,6 +203,31 @@ class Service {
 			'lead'   => (string) $s['protag_lead'],
 			'frames' => $frames,
 		);
+	}
+
+	/**
+	 * A photo list as the payload needs it: each item with its image resolved (the chosen attachment, or the bundled photo
+	 * of its slot) and a caption. An item whose attachment is gone and has no bundled photo is left out.
+	 *
+	 * @return array<int, array{image: array<string, mixed>, caption: string, element: string}>
+	 */
+	private function photos( mixed $items ): array {
+		$out = array();
+		foreach ( is_array( $items ) ? $items : array() as $item ) {
+			if ( ! is_array( $item ) ) {
+				continue;
+			}
+			$image   = Images::resolve( (int) ( $item['image'] ?? 0 ), (string) ( $item['slot'] ?? '' ) );
+			$caption = trim( (string) ( $item['caption'] ?? '' ) );
+			if ( $image && '' !== $caption ) {
+				$out[] = array(
+					'image'   => $image,
+					'caption' => $caption,
+					'element' => (string) ( $item['element'] ?? '' ),
+				);
+			}
+		}
+		return $out;
 	}
 
 	/**
@@ -226,23 +253,17 @@ class Service {
 	}
 
 	/**
-	 * A photo is served only while its caption is filled, so the editor drops photos 5 to 8 by clearing the caption.
-	 *
 	 * @param array<string, mixed> $s
 	 * @return array<string, mixed>
 	 */
 	private function galera( array $s ): array {
-		$snaps = array();
-		for ( $n = 1; $n <= 8; $n++ ) {
-			$caption = (string) $s[ "galera_snap_{$n}_caption" ];
-			$image   = Images::resolve( (int) $s[ "galera_snap_{$n}_image" ], "snap_$n" );
-			if ( '' !== $caption && $image ) {
-				$snaps[] = array(
-					'image'   => $image,
-					'caption' => $caption,
-				);
-			}
-		}
+		$snaps = array_map(
+			static fn ( array $item ): array => array(
+				'image'   => $item['image'],
+				'caption' => $item['caption'],
+			),
+			$this->photos( $s['galera_items'] )
+		);
 		return array(
 			'title'    => (string) $s['galera_title'],
 			'lead'     => (string) $s['galera_lead'],
@@ -318,12 +339,28 @@ class Service {
 	}
 
 	/**
+	 * The black header bar: its links and the store button label. The logo is fixed in the landing (the splash flies its
+	 * logo into it) and the button goes to `settings.storeUrl`.
+	 *
 	 * @param array<string, mixed> $s
 	 * @return array<string, mixed>
 	 */
-	private function footer( array $s, string $store ): array {
+	private function header( array $s, string $store ): array {
+		return array(
+			'nav'        => $this->links( $s['header_nav'], $s, $store ),
+			'storeLabel' => (string) $s['header_store_label'],
+		);
+	}
+
+	/**
+	 * Links with the placeholders resolved: `@loja` is the store URL, `@instagram` the Instagram (`#galera` while empty).
+	 *
+	 * @param array<string, mixed> $s
+	 * @return array<int, array{label: string, href: string, store: bool}>
+	 */
+	private function links( mixed $list, array $s, string $store ): array {
 		$links = array();
-		foreach ( (array) $s['footer_links'] as $link ) {
+		foreach ( is_array( $list ) ? $list : array() as $link ) {
 			$href = (string) $link['href'];
 			if ( '@loja' === $href ) {
 				$href = $store;
@@ -336,6 +373,15 @@ class Service {
 				'store' => ! empty( $link['store'] ),
 			);
 		}
+		return $links;
+	}
+
+	/**
+	 * @param array<string, mixed> $s
+	 * @return array<string, mixed>
+	 */
+	private function footer( array $s, string $store ): array {
+		$links = $this->links( $s['footer_links'], $s, $store );
 		return array(
 			'sign'    => (string) $s['footer_sign'],
 			'links'   => $links,

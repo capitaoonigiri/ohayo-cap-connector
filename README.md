@@ -45,7 +45,7 @@ the CAP site (Plugins > Add New > Upload). Tags and GitHub releases are made by 
 
 ## Plugin (P0)
 
-Admin menu **Ohayo** (capability `manage_woocommerce`): twelve tabs in the order the landing shows things (Splash, Faixa e topo, Drop, Modo protagonista, Trilha, A galera, O rolê, Cadastro, Marca irmã e rodapé, Aviso da loja, Busca e compartilhamento, Loja e ajustes), a page map above them and a live sketch of the section next to each form, one form saved through
+Admin menu **Ohayo** (capability `manage_woocommerce`): thirteen tabs in the order the landing shows things (Splash, Faixa e topo, Drop, Modo protagonista, Trilha, A galera, O rolê, Cadastro, Marca irmã, Cabeçalho e rodapé, Aviso da loja, Busca e compartilhamento, Loja e ajustes), a page map above them and a live sketch of the section next to each form, one form saved through
 `admin-post.php` (nonce + capability, every field validated, nothing is saved when any field is invalid).
 Settings live in the option `ohayo_cap_settings`; the field list, limits and defaults are in
 `src/Settings/Schema.php` (they follow `ohayo_frontend` `docs/cms/SPEC.md` §4).

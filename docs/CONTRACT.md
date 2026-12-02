@@ -12,10 +12,11 @@ Frontend side of this contract: `ohayo_frontend` `docs/cms/SPEC.md` and `src/cms
 |---|---|---|---|
 | GET | `/wp-json/ohayo/v1/landing` | public, read-only | the landing payload below |
 | POST | `/wp-json/ohayo/v1/signups` | header `x-ohayo-secret` | stores a landing sign-up ([below](#sign-ups-additive)) |
+| POST | `/wp-json/ohayo/v1/poll` | shared secret, header `x-ohayo-secret` | the splash poll answer (additive, see [Poll answers](#poll-answers)) |
 
 One endpoint, one request per page. The four paths in the first draft of DVB-510 (`/content`, `/products`, `/links`,
 `/sister-brand`) are **not** served: the landing never calls them, and the frontend spec asks for a single payload.
-The landing payload itself is read-only: write methods on `/landing` answer 404. The only write endpoint is `/signups`, an additive change that does not touch the payload.
+The landing payload itself is read-only: write methods on `/landing` answer 404. The only write endpoints are `/signups` and `/poll`, additive changes that do not touch the payload.
 
 ### Response headers
 
@@ -24,7 +25,7 @@ The landing payload itself is read-only: write methods on `/landing` answer 404.
 | `Cache-Control` | `public, max-age=60` |
 | `ETag` | hash of the payload. `If-None-Match` (also weak `W/"…"` and lists) gets `304 Not Modified` with no body |
 | `Vary` | `Origin` |
-| `Access-Control-Allow-Origin` | only when the request `Origin` is one of the allowed origins (Settings > 5 · Loja e ajustes). Otherwise the header is absent |
+| `Access-Control-Allow-Origin` | only when the request `Origin` is one of the allowed origins (Settings > 13 · Loja e ajustes). Otherwise the header is absent |
 
 CORS never sends `Access-Control-Allow-Credentials`. WordPress core would answer any `Origin`; the plugin replaces that
 on `/ohayo/v1/*`. The landing reads this on the server, so a browser origin is the exception, not the rule.
@@ -36,8 +37,9 @@ bumps the counter, so the next request rebuilds it. `updatedAt` is stamped on ev
 
 ## Payload
 
-Sixteen keys: `version`, `updatedAt`, `settings`, `meta`, `ticker`, `splash`, `hero`, `drop`, `protagonista`, `trilha`,
-`galera`, `event`, `signup`, `sisterBrand`, `footer`, `storeNotice`. The shape of each is the frontend's
+Seventeen keys: `version`, `updatedAt`, `settings`, `meta`, `ticker`, `splash`, `hero`, `drop`, `protagonista`, `trilha`,
+`galera`, `event`, `signup`, `sisterBrand`, `header`, `footer`, `storeNotice`. `header` was added in DVB-725 (additive: a
+landing that does not know it ignores it, and a landing that knows it keeps its static header when it is missing). The shape of each is the frontend's
 `docs/cms/SPEC.md` §4. With a fresh install the landing reports `x-ohayo-content-source: cms` and no issue.
 
 ```json
@@ -60,6 +62,7 @@ Sixteen keys: `version`, `updatedAt`, `settings`, `meta`, `ticker`, `splash`, `h
   "event": { "title": "…", "label": "…", "tag": "…", "startsAt": "2026-12-04T20:00:00-03:00", "venue": "…", "address": "…", "mapUrl": "", "lineup": "…", "entry": "…", "body": "…", "shareTitle": "…", "shareText": "…" },
   "signup": { "title": "…", "heading": "…", "body": "…", "fieldLabel": "…", "placeholder": "…", "submitLabel": "…", "privacyNote": "…", "successHeading": "…", "successBody": "…" },
   "sisterBrand": { "eyebrow": "…", "logo": { "…": "…" }, "title": "…", "paragraphs": ["…"], "note": "…", "cta": { "label": "…", "href": "…", "store": true }, "images": [] },
+  "header": { "nav": [ { "label": "Drop", "href": "#drop", "store": false } ], "storeLabel": "Loja Cap Oniguiri" },
   "footer": { "sign": "…", "links": [ { "label": "…", "href": "…", "store": false } ], "tagline": "…" },
   "storeNotice": { "kicker": "…", "title": "…", "items": ["…"], "confirm": "…", "cancel": "…", "closeLabel": "…" }
 }
@@ -89,22 +92,39 @@ again (the landing needs a value there, and an older version saved some lists em
 
 | Section | Tab | Editable here |
 |---|---|---|
-| `meta` | 11 · Busca e compartilhamento | title, description, share image |
+| `meta` | 12 · Busca e compartilhamento | title, description, share image |
 | `ticker` | 2 · Faixa e topo | the marquee (2–8 notices), also the strip under the splash |
 | `splash` | 1 · Splash | greeting, kicker, 2 title lines, sub, poll question + 2 answers, balloon, chips (`Texto \| tom`), 5 photos |
 | `hero` | 2 · Faixa e topo | all texts and the Cap message box |
 | `drop` | 3 · Drop | number, name, heading, text, foot note, button, product category |
-| `protagonista` | 4 · Modo protagonista | title, lead, 3 photos, 3 captions |
+| `protagonista` | 4 · Modo protagonista | title, lead, 1–6 photos, each with a caption and its drawing (água, fogo, vento; may repeat) |
 | `trilha` | 5 · Trilha | title, heading, text, side label, 1–12 tracks (`Título \| Artista \| m:ss \| link Spotify`), playlist |
-| `galera` | 6 · A galera | title, lead, 8 photos + captions (a photo without caption leaves the carousel), hashtag, call |
+| `galera` | 6 · A galera | title, lead, 1–12 photos, each with a caption, hashtag, call |
 | `event` | 7 · O rolê | all texts, date and time (Brasília), map link, share texts |
 | `signup` | 8 · Cadastro | the 9 texts (validation messages stay in the code) |
-| `sisterBrand`, `footer` | 9 · Marca irmã e rodapé | texts, Cap logo, 2 optional photos, footer links, Instagram |
-| `storeNotice` | 10 · Aviso da loja | the 6 texts |
-| `settings` | 12 · Loja e ajustes | store URL, floating player, allowed origins |
+| `sisterBrand` | 9 · Marca irmã | texts, Cap logo, 2 optional photos |
+| `header`, `footer` | 10 · Cabeçalho e rodapé | header links (1–6) and store button label; footer sign-off, links (1–10), tagline, Instagram |
+| `storeNotice` | 11 · Aviso da loja | the 6 texts |
+| `settings` | 13 · Loja e ajustes | store URL, floating player, allowed origins |
 
-Footer links: `Rótulo | URL`, optional `| loja` (goes through the store notice), `#anchor` allowed, and two placeholders that follow the
-settings: `@loja` is the store URL and `@instagram` is the Instagram URL (`#galera` while it is empty). Any other `@word` is rejected.
+### Lists: links and photos
+
+Header and footer links are edited row by row: text, link, "aviso da loja" (goes through the store notice), move up / down,
+a trash button and **+** to add a row. A link is an absolute http(s) URL, an `#anchor`, or one of two placeholders that follow
+the settings: `@loja` is the store URL and `@instagram` is the Instagram URL (`#galera` while it is empty). Any other `@word`
+is rejected. The form posts `ohayo[id][n][label|href|store]`; the text form `Rótulo | URL | loja`, one per line, is still
+accepted.
+
+The two photo lists (`galera_items`, `protag_items`) are grids of cards: "Adicionar fotos" picks several from the media
+library, files dropped on the grid are uploaded to it, a card is dragged (or moved with the arrows) to reorder and removed
+with the trash button. Each item stores `image` (attachment id, 0 for none), `slot` (the bundled photo it shows while no
+attachment is chosen), `caption` and, in Modo protagonista, `element`.
+
+**Restaurar padrão** on any list brings back the plugin's items (nothing is saved until "Salvar"), and a list saved empty
+serves the defaults again, so deleting a default item can always be undone.
+
+Settings saved before the lists (`protag_{water,fire,wind}_{image,caption}`, `galera_snap_{1-8}_{image,caption}`) are read
+into the lists on the fly (a photo 5–8 with an empty caption stays out), and the next save stores the lists.
 
 ### Settings tabs follow the page
 
@@ -112,6 +132,46 @@ The tabs follow the order the landing shows things, so an editor finds a text wh
 above the tabs, every tab with something to edit shows a sketch of its section next to the form that updates while typing
 and marks the field in focus, and the image fields show the site's own photo until another is chosen. Field ids never change
 when a field moves between tabs: they are the keys of the saved option.
+
+## Poll answers
+
+The splash final frame asks "Já conhece a Ohayo?". The landing's **server** (a Next.js route handler, never the browser)
+posts the answer here. Additive: the `landing` payload is unchanged.
+
+`POST /wp-json/ohayo/v1/poll`, header `x-ohayo-secret`, JSON body:
+
+```json
+{ "visitorId": "0b1e…-uuid-v4", "answer": "yes", "country": "BR", "region": "SP", "city": "São Paulo", "source": "landing" }
+```
+
+| Field | Rule |
+|---|---|
+| `visitorId` | required, UUID. Random id kept in the visitor's first-party cookie, no personal data |
+| `answer` | required, `yes` or `no` |
+| `country` | optional, ISO 3166-1 alpha-2 (anything else is stored empty) |
+| `region`, `city` | optional plain text, ≤ 80 / 120 chars, tags and control characters removed |
+| `source` | optional, ≤ 40 chars, default `landing` |
+
+| Status | Meaning |
+|---|---|
+| `201` `{"status":"recorded"}` | stored |
+| `200` `{"status":"duplicate"}` | this visitor already answered: nothing changes, the **first answer stays** |
+| `400` | invalid payload (`data.fields` lists the fields) |
+| `401` | missing or wrong secret |
+| `503` | `OHAYO_POLL_SECRET` is not set in `wp-config.php` |
+
+```php
+define( 'OHAYO_POLL_SECRET', '…32+ random characters, same value as the Next.js app (OHAYO_POLL_SECRET)…' );
+```
+
+Storage: custom table `{prefix}ohayo_poll_answers` (`id, visitor_id UNIQUE, answer, country, region, city, created_at UTC,
+source`), created with `dbDelta` when `ohayo_cap_poll_db_version` is older (so the plugin writes to the database on the
+first request after an update, not on install) and dropped on uninstall. The IP address and the user agent are **not**
+stored. Place data is whatever the hosting reports (the landing reads `x-vercel-ip-*` or Cloudflare headers): city level at
+best, empty on a local run.
+
+Admin: **Ohayo > Enquete** shows totals and percentages, a breakdown by country, state and city, the latest answers, a date
+filter and a CSV export (UTF-8 BOM, nonce and `manage_woocommerce` checked, cells starting with `= + - @` get a leading `'`).
 
 ## Revalidate ping (optional)
 
@@ -178,6 +238,6 @@ request (LGPD). The screen shows the privacy note.
 ## Checks
 
 - `make test`: smoke tests (settings, payload, REST, revalidate ping, sign-ups, CSV, uninstall) inside the container.
-- `make test-api`: HTTP checks against the running site (CORS, cache headers, 304, read-only, sign-up endpoint auth; set `SIGNUP_SECRET` to also exercise accepted requests).
+- `make test-api`: HTTP checks against the running site (CORS, cache headers, 304, read-only landing, sign-up and poll endpoints refuse without the secret; set `SIGNUP_SECRET` to also exercise accepted sign-ups).
 - The live payload of a fresh install passes the frontend's own `buildLanding()` with `source: cms` and no issue, and every
   text, tone, count, image file, alt and size equals the frontend's static fallback (the site today).

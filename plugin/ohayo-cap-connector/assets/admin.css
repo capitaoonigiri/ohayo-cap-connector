@@ -64,6 +64,28 @@
 .oc-slot__actions .button-link[hidden]{display:none}
 .oc-slot__move{margin-left:auto;display:inline-flex;gap:2px}
 .oc-slot .ohayo-cap__error{margin:0;font-size:12px}
+.oc-slot select{width:100%;max-width:none}
+.oc-gallery.is-dropping .oc-gallery__grid{outline:3px dashed #2271b1;outline-offset:6px;border-radius:6px}
+.oc-gallery__grid:empty::before{content:"Nenhuma foto. Adicione fotos ou clique em Restaurar padrão.";grid-column:1/-1;padding:24px;border:2px dashed #c3c4c7;border-radius:6px;color:#646970;text-align:center}
+.oc-gallery__bar .dashicons,.oc-rep__bar .dashicons{font-size:16px;width:16px;height:16px;vertical-align:-3px}
+/* Link lists (DVB-725): text, link, store notice, move up / down, delete. */
+.oc-rep{max-width:720px}
+.oc-rep__head,.oc-rep__row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto auto;gap:6px 8px;align-items:center}
+.oc-rep__head{margin-bottom:4px;color:#646970;font-size:12px;font-weight:600}
+.oc-rep__rows{display:flex;flex-direction:column;gap:6px}
+.oc-rep__rows:empty::before{content:"Nenhum link. Clique em Adicionar link ou em Restaurar padrão.";padding:12px;border:2px dashed #c3c4c7;border-radius:4px;color:#646970;text-align:center}
+.oc-rep__row{padding:6px;background:#fff;border:1px solid #dcdcde;border-radius:4px}
+.oc-rep__row input[type=text]{width:100%;min-width:0;margin:0}
+.oc-rep__store{white-space:nowrap;font-size:12px}
+.oc-rep__tools{display:inline-flex;gap:2px}
+.oc-rep__icon{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:4px;color:#50575e;text-decoration:none}
+.oc-rep__icon:hover,.oc-rep__icon:focus{background:#f0f0f1;color:#1d2327}
+.oc-rep__del{color:#b32d2e}
+.oc-rep__del:hover,.oc-rep__del:focus{background:#fcf0f1;color:#8a2424}
+.oc-slot__actions .oc-rep__del{margin-left:2px}
+.oc-rep__bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:8px 0 0!important}
+.oc-rep__add:disabled{opacity:.5}
+@media (max-width:782px){.oc-rep__head{display:none}.oc-rep__row{grid-template-columns:1fr auto}.oc-rep__row input[data-k=href]{grid-column:1/-1;grid-row:2}}
 
 /*
  * Page sketches: each tab's section drawn the way the landing draws it on a phone, with its tokens
@@ -181,6 +203,7 @@
 .oc-frames figure{display:flex;flex-direction:column;gap:8px}
 .oc-frames img{display:block;width:100%;aspect-ratio:3/4;object-fit:cover;border:2px solid #fff;box-shadow:6px 6px 0 #fff;box-sizing:border-box}
 .oc-frames .oc-label{color:#fff}
+.oc-frames:empty::before,.oc-snaps:empty::before{content:"Sem fotos: o site mostra as fotos padrão.";font:12px var(--oc-mono);opacity:.6}
 
 /* Trilha (Tracklist + player). */
 .oc-tracks__head{width:100%;padding-bottom:8px;border-bottom:2px solid var(--oc-ink)}
@@ -230,6 +253,11 @@
 .oc-sister-photos img{width:100%;height:100%;object-fit:cover}
 .oc-footer{border-top:2px solid #fff}
 .oc-links{display:flex;flex-wrap:wrap;gap:8px 16px}
+.oc-hd--nav{flex-wrap:wrap}
+.oc-hd__nav{display:flex;flex-wrap:wrap;gap:4px 10px;flex:1 1 auto;justify-content:center}
+.oc-hd__nav .oc-link{color:#fff;font-size:12px;text-decoration:none}
+.oc-sketch-gap{padding:18px 16px;color:var(--oc-muted);font:12px var(--oc-mono);text-align:center;border-bottom:2px solid #fff}
+.oc-credit{padding:10px 16px;border-top:1px solid #333;color:var(--oc-muted);font:11px var(--oc-mono)}
 .oc-night .oc-link{font-size:15px;text-decoration:none;color:#fff}
 
 /* Aviso da loja (StoreNotice). */

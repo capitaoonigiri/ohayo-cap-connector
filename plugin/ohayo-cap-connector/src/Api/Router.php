@@ -10,7 +10,9 @@ declare(strict_types=1);
 namespace OhayoCap\Api;
 
 use OhayoCap\Landing\Service as LandingService;
+use OhayoCap\Poll\Service as PollService;
 use OhayoCap\Settings\Repository;
+use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
 
@@ -25,7 +27,8 @@ class Router {
 
 	public function __construct(
 		private readonly LandingService $landing,
-		private readonly Repository $repository
+		private readonly Repository $repository,
+		private readonly PollService $poll
 	) {}
 
 	public function register_hooks(): void {
@@ -44,6 +47,42 @@ class Router {
 				'permission_callback' => '__return_true',
 			)
 		);
+
+		// Additive write endpoint: the landing's server posts the splash poll answer. Shared secret, never the browser.
+		register_rest_route(
+			self::NAMESPACE,
+			'/poll',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'poll' ),
+				'permission_callback' => array( $this, 'poll_permission' ),
+			)
+		);
+	}
+
+	/** @return true|WP_Error */
+	public function poll_permission( WP_REST_Request $request ) {
+		if ( '' === $this->poll->secret() ) {
+			return new WP_Error( 'ohayo_poll_not_configured', 'poll is not configured', array( 'status' => 503 ) );
+		}
+		if ( ! $this->poll->secret_matches( (string) $request->get_header( 'x_ohayo_secret' ) ) ) {
+			return new WP_Error( 'ohayo_poll_forbidden', 'invalid secret', array( 'status' => 401 ) );
+		}
+		return true;
+	}
+
+	/** @return WP_REST_Response|WP_Error */
+	public function poll( WP_REST_Request $request ) {
+		$body = $request->get_json_params();
+		if ( ! is_array( $body ) ) {
+			return new WP_Error( 'ohayo_poll_invalid', 'body must be JSON', array( 'status' => 400 ) );
+		}
+		$result = $this->poll->record( $body );
+		if ( $result['errors'] ) {
+			return new WP_Error( 'ohayo_poll_invalid', 'invalid payload', array( 'status' => 400, 'fields' => $result['errors'] ) );
+		}
+		$status = PollService::STATUS_RECORDED === $result['status'] ? 201 : 200;
+		return new WP_REST_Response( array( 'status' => $result['status'] ), $status, array( 'Cache-Control' => 'no-store' ) );
 	}
 
 	public function landing( WP_REST_Request $request ): WP_REST_Response {

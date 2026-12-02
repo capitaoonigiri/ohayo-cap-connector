@@ -12,6 +12,7 @@ defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
 delete_option( 'ohayo_cap_settings' );
 delete_option( 'ohayo_cap_cache_version' );
 delete_option( 'ohayo_cap_updated_at' );
+delete_option( 'ohayo_cap_poll_db_version' );
 
 // The sign-ups table (personal data) goes with the plugin.
 require_once __DIR__ . '/src/Signups/Schema.php';
@@ -24,3 +25,7 @@ $ohayo_cap_prefix = $wpdb->esc_like( '_transient_ohayo_cap_' ) . '%';
 $ohayo_cap_timeout = $wpdb->esc_like( '_transient_timeout_ohayo_cap_' ) . '%';
 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-off cleanup on uninstall.
 $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s", $ohayo_cap_prefix, $ohayo_cap_timeout ) );
+
+// The poll answers table. uninstall.php runs without the plugin's autoloader, so the name is built here.
+// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- one-off cleanup on uninstall.
+$wpdb->query( 'DROP TABLE IF EXISTS ' . $wpdb->prefix . 'ohayo_poll_answers' );
