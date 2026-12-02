@@ -11,6 +11,11 @@ use OhayoCap\Settings\Defaults;
 use OhayoCap\Settings\Repository;
 use OhayoCap\Settings\Schema;
 use OhayoCap\Settings\Service;
+use OhayoCap\Signups\Csv;
+use OhayoCap\Signups\Repository as SignupsRepository;
+use OhayoCap\Signups\Schema as SignupsSchema;
+use OhayoCap\Signups\Service as SignupsService;
+use OhayoCap\Api\SignupsRoute;
 
 $fail = 0;
 $check = static function ( string $name, bool $ok ) use ( &$fail ): void {
@@ -308,6 +313,67 @@ if ( $empty_id ) {
 	wp_delete_term( $empty_id, 'product_cat' );
 }
 
+// Sign-ups (DVB-727): table, validation, de-duplication, REST endpoint, CSV, delete.
+global $wpdb;
+SignupsSchema::install();
+$signupsRepo = new SignupsRepository();
+$signups     = new SignupsService( $signupsRepo );
+$wpdb->query( 'DELETE FROM ' . SignupsSchema::table() ); // phpcs:ignore
+$check( 'signups: the table exists after install', SignupsSchema::table() === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', SignupsSchema::table() ) ) );
+$check( 'signups: a valid phone is stored as E.164', 'created' === $signups->submit( '(11) 91234-5678', 'phone' ) && $signupsRepo->exists( '+5511912345678' ) );
+$check( 'signups: a valid e-mail is stored lower-cased', 'created' === $signups->submit( '  Voce@Email.COM ', 'email' ) && $signupsRepo->exists( 'voce@email.com' ) );
+$check( 'signups: the same phone in another format is a duplicate', 'duplicate' === $signups->submit( '+55 11 91234-5678', 'phone' ) && 'duplicate' === $signups->submit( '5511912345678', 'phone' ) );
+$check( 'signups: the same e-mail in another case is a duplicate', 'duplicate' === $signups->submit( 'VOCE@email.com', 'email' ) );
+$check( 'signups: a duplicate does not add a row', 2 === $signupsRepo->count() );
+$invalid = array( array( '123', 'phone' ), array( '(00) 91234-5678', 'phone' ), array( '(11) 81234-5678', 'phone' ), array( 'not-an-email', 'email' ), array( 'a@b', 'email' ), array( '', 'email' ), array( 'x@y.com', 'whatsapp' ), array( 'voce@email.com', 'phone' ) );
+$allInvalid = true;
+foreach ( $invalid as $pair ) {
+	$allInvalid = $allInvalid && 'invalid' === $signups->submit( $pair[0], $pair[1] );
+}
+$check( 'signups: invalid values, wrong types and unknown types are rejected', $allInvalid && 2 === $signupsRepo->count() );
+$check( 'signups: a landline is accepted', '+551133334444' === SignupsService::normalise_phone( '(11) 3333-4444' ) );
+
+$isDefined = static fn() => '' !== SignupsRoute::secret();
+if ( ! $isDefined() ) {
+	define( 'OHAYO_SIGNUP_SECRET', 'smoke-test-secret' );
+}
+$secret = SignupsRoute::secret();
+$post   = static function ( array $body, ?string $given ) {
+	$request = new WP_REST_Request( 'POST', '/ohayo/v1/signups' );
+	$request->set_header( 'content-type', 'application/json' );
+	if ( null !== $given ) {
+		$request->set_header( 'x-ohayo-secret', $given );
+	}
+	$request->set_body( wp_json_encode( $body ) );
+	return rest_do_request( $request );
+};
+$check( 'signups rest: no secret header is refused (401)', 401 === $post( array( 'contact' => 'rest1@email.com', 'type' => 'email' ), null )->get_status() );
+$check( 'signups rest: a wrong secret is refused (401) and nothing is stored', 401 === $post( array( 'contact' => 'rest1@email.com', 'type' => 'email' ), 'nope' )->get_status() && ! $signupsRepo->exists( 'rest1@email.com' ) );
+$created = $post( array( 'contact' => 'rest1@email.com', 'type' => 'email' ), $secret );
+$check( 'signups rest: a valid e-mail is created (201)', 201 === $created->get_status() && 'created' === $created->get_data()['status'] && $signupsRepo->exists( 'rest1@email.com' ) );
+$phone = $post( array( 'contact' => '11 98888-7777', 'type' => 'phone' ), $secret );
+$check( 'signups rest: a valid phone is created (201) as E.164', 201 === $phone->get_status() && $signupsRepo->exists( '+5511988887777' ) );
+$dup = $post( array( 'contact' => 'REST1@email.com', 'type' => 'email' ), $secret );
+$check( 'signups rest: a duplicate answers 200 "duplicate" and adds nothing', 200 === $dup->get_status() && 'duplicate' === $dup->get_data()['status'] && 4 === $signupsRepo->count() );
+$check( 'signups rest: an invalid value is refused (400)', 400 === $post( array( 'contact' => '12345', 'type' => 'phone' ), $secret )->get_status() );
+$check( 'signups rest: an unknown type or a missing field is refused (400)', 400 === $post( array( 'contact' => 'a@b.com', 'type' => 'fax' ), $secret )->get_status() && 400 === $post( array( 'type' => 'email' ), $secret )->get_status() );
+$check( 'signups rest: GET is not served', in_array( rest_do_request( new WP_REST_Request( 'GET', '/ohayo/v1/signups' ) )->get_status(), array( 404, 405 ), true ) );
+
+$wpdb->insert( SignupsSchema::table(), array( 'contact' => '=HYPERLINK("http://evil")', 'type' => 'email', 'source' => 'landing', 'status' => 'active', 'created_at' => gmdate( 'Y-m-d H:i:s' ) ) );
+$csv = Csv::build( $signupsRepo->find( array() ) );
+$check( 'csv: starts with the UTF-8 BOM and the header', str_starts_with( $csv, "\xEF\xBB\xBFid,contato,tipo,origem,status,criado_em_utc\n" ) );
+$check( 'csv: one line per sign-up plus the header', 6 === count( array_filter( explode( "\n", $csv ) ) ) );
+$check( 'csv: a cell that starts with = is neutralised, a phone is exported as text', str_contains( $csv, "'=HYPERLINK" ) && ! str_contains( $csv, ',=HYPERLINK' ) && str_contains( $csv, "'+5511912345678" ) );
+$check( 'csv: a filter narrows the export', 2 === count( $signupsRepo->find( array( 'type' => 'phone' ) ) ) && 1 === count( $signupsRepo->find( array( 'search' => 'rest1' ) ) ) );
+$check( 'signups: counts per type', array( 'all' => 5, 'phone' => 2, 'email' => 3 ) === $signupsRepo->counts() );
+$deleteId = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . SignupsSchema::table() . ' WHERE contact = %s', 'rest1@email.com' ) ); // phpcs:ignore
+$check( 'signups: delete removes the row, so the contact can sign up again', $signupsRepo->delete( $deleteId ) && ! $signupsRepo->exists( 'rest1@email.com' ) && 'created' === $signups->submit( 'rest1@email.com', 'email' ) );
+
+// CSV export and delete through admin-post: capability and nonce checks.
+$exportPage = new OhayoCap\Admin\SignupsPage( $signupsRepo );
+$exportPage->register_hooks();
+$check( 'admin: the export and delete actions are registered on admin-post', has_action( 'admin_post_' . OhayoCap\Admin\SignupsPage::ACTION_EXPORT ) && has_action( 'admin_post_' . OhayoCap\Admin\SignupsPage::ACTION_DELETE ) );
+
 // Release (DVB-712): the version is the same in the header and in the constant, and uninstall removes what the plugin wrote.
 $headerData = get_plugin_data( OHAYO_CAP_FILE, false, false );
 $check( 'release: the plugin header version equals OHAYO_CAP_VERSION', '' !== $headerData['Version'] && OHAYO_CAP_VERSION === $headerData['Version'] );
@@ -317,7 +383,7 @@ $landing->get();            // Writes a cached payload transient under the curre
 set_transient( 'ohayo_cap_draft_999', array( 'input' => array(), 'errors' => array() ), 60 );
 set_transient( 'someone_elses_transient', 'keep', 60 );
 $before = array( get_option( Repository::OPTION ), get_option( Cache::VERSION_OPTION ), get_option( LandingService::UPDATED_OPTION ), get_transient( 'ohayo_cap_v' . $cache->version() . '_landing' ), get_transient( 'ohayo_cap_draft_999' ) );
-$check( 'uninstall (setup): everything the plugin writes exists before', ! in_array( false, $before, true ) );
+$check( 'uninstall (setup): everything the plugin writes exists before', ! in_array( false, $before, true ) && SignupsSchema::table() === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', SignupsSchema::table() ) ) );
 if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	define( 'WP_UNINSTALL_PLUGIN', plugin_basename( OHAYO_CAP_FILE ) );
 }
@@ -325,6 +391,8 @@ include OHAYO_CAP_DIR . 'uninstall.php';
 wp_cache_flush();
 $check( 'uninstall: the settings, the cache counter and the updated-at stamp are gone', false === get_option( Repository::OPTION ) && false === get_option( Cache::VERSION_OPTION ) && false === get_option( LandingService::UPDATED_OPTION ) );
 $check( 'uninstall: the cached payload and the form draft are gone, whatever the cache version', false === get_transient( 'ohayo_cap_v' . $cache->version() . '_landing' ) && false === get_transient( 'ohayo_cap_draft_999' ) );
+$check( 'uninstall: the sign-ups table is gone', null === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', SignupsSchema::table() ) ) && false === get_option( SignupsSchema::VERSION_OPTION ) );
+SignupsSchema::install(); // Leave the table in place for the other checks and the real run.
 $check( 'uninstall: another plugin\'s transient is left alone', 'keep' === get_transient( 'someone_elses_transient' ) );
 delete_transient( 'someone_elses_transient' );
 

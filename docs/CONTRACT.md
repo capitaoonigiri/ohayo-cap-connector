@@ -11,10 +11,11 @@ Frontend side of this contract: `ohayo_frontend` `docs/cms/SPEC.md` and `src/cms
 | Method | Path | Auth | Returns |
 |---|---|---|---|
 | GET | `/wp-json/ohayo/v1/landing` | public, read-only | the landing payload below |
+| POST | `/wp-json/ohayo/v1/signups` | header `x-ohayo-secret` | stores a landing sign-up ([below](#sign-ups-additive)) |
 
 One endpoint, one request per page. The four paths in the first draft of DVB-510 (`/content`, `/products`, `/links`,
 `/sister-brand`) are **not** served: the landing never calls them, and the frontend spec asks for a single payload.
-Write methods answer 404.
+The landing payload itself is read-only: write methods on `/landing` answer 404. The only write endpoint is `/signups`, an additive change that does not touch the payload.
 
 ### Response headers
 
@@ -126,9 +127,57 @@ It sends `POST {OHAYO_NEXT_URL}/api/revalidate` with header `x-ohayo-secret` and
 is non-blocking with a 3 s timeout: a landing that is down never slows or fails a save. The secret is never logged.
 Only a save that changes the settings pings.
 
+## Sign-ups (additive)
+
+The `#entra` form of the landing saves its sign-ups here. The Next.js server (`POST /api/signup`) validates the value and
+forwards it; a browser never calls this endpoint and never sees the secret.
+
+`POST /wp-json/ohayo/v1/signups`, `content-type: application/json`, header `x-ohayo-secret`:
+
+```json
+{ "contact": "(11) 91234-5678", "type": "phone" }
+```
+
+| `type` | `contact` | Stored as |
+|---|---|---|
+| `phone` | Brazilian number, any punctuation, optional `+55`: DDD 11–99, mobile `9XXXXXXXX` or landline `[2-5]XXXXXXX` | E.164, `+5511912345678` |
+| `email` | valid e-mail, at most 190 characters | lower-cased |
+
+| Answer | When |
+|---|---|
+| `201 {"status":"created"}` | stored |
+| `200 {"status":"duplicate"}` | the contact is already there (compared in its stored form); nothing is added |
+| `400` | value invalid for its `type`, unknown `type`, field missing |
+| `401` | missing or wrong secret (compared in constant time) |
+| `503` | no secret configured: the endpoint is off |
+| `500` | the row could not be written |
+
+Every answer carries `Cache-Control: no-store`. The contact is personal data and is never written to a log.
+
+**Secret:** `OHAYO_SIGNUP_SECRET` in `wp-config.php`; when only `OHAYO_REVALIDATE_SECRET` is set (the constant of the revalidate
+ping) that one is used, so a single shared secret works for both directions. The Next.js app reads
+`OHAYO_SIGNUP_SECRET`, then `OHAYO_REVALIDATE_SECRET`.
+
+**Table** `{prefix}ohayo_signups` (created with `dbDelta` on activation and on the first request after an update, dropped by
+`uninstall.php`):
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | bigint, auto increment | |
+| `contact` | varchar(190), **unique** | the stored form above; the unique key de-duplicates |
+| `type` | varchar(5) | `phone` or `email` |
+| `source` | varchar(32) | `landing` |
+| `status` | varchar(16) | `active` |
+| `created_at` | datetime | UTC |
+
+**Admin screen** Ohayo > Cadastros (capability `manage_woocommerce`): paginated list (20), search, filter and counts per
+type, **Exportar CSV** (follows the filter; UTF-8 BOM; nonce + capability; a cell starting with `= + - @` tab or CR gets a
+leading `'`, so a phone exports as text) and **Remover** with a confirmation (nonce per row) so a contact can be erased on
+request (LGPD). The screen shows the privacy note.
+
 ## Checks
 
-- `make test`: smoke tests (settings, payload, REST, revalidate ping) inside the container.
-- `make test-api`: HTTP checks against the running site (CORS, cache headers, 304, read-only).
+- `make test`: smoke tests (settings, payload, REST, revalidate ping, sign-ups, CSV, uninstall) inside the container.
+- `make test-api`: HTTP checks against the running site (CORS, cache headers, 304, read-only, sign-up endpoint auth; set `SIGNUP_SECRET` to also exercise accepted requests).
 - The live payload of a fresh install passes the frontend's own `buildLanding()` with `source: cms` and no issue, and every
   text, tone, count, image file, alt and size equals the frontend's static fallback (the site today).
