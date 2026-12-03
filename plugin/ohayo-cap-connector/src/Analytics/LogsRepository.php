@@ -93,17 +93,18 @@ class LogsRepository {
 	}
 
 	/**
-	 * Errors grouped by signature across days: the Erros tab.
+	 * Errors grouped by signature across days: the Logs screen table (newest first).
 	 *
+	 * @param array{level?: string, search?: string} $filters Optional level and text search on message/path.
 	 * @return list<array{signature: string, level: string, message: string, path: string, count: int, days: int, first_seen: string, last_seen: string}>
 	 */
-	public function errors( string $from, string $to, int $limit = 50 ): array {
-		$rows = $this->select(
+	public function errors( string $from, string $to, int $limit = 50, int $offset = 0, array $filters = array() ): array {
+		$rows = $this->select_errors(
 			'signature, MAX(level) AS level, MAX(message) AS message, MAX(path) AS path, SUM(count) AS n, COUNT(*) AS days, MIN(first_seen) AS first_seen, MAX(created_at) AS last_seen',
 			$from,
 			$to,
-			Schema::KIND_ERROR,
-			'GROUP BY signature ORDER BY last_seen DESC LIMIT ' . max( 1, min( 200, $limit ) )
+			$filters,
+			'GROUP BY signature ORDER BY last_seen DESC, signature ASC LIMIT ' . max( 1, min( 200, $limit ) ) . ' OFFSET ' . max( 0, $offset )
 		);
 		$out = array();
 		foreach ( $rows as $row ) {
@@ -119,6 +120,76 @@ class LogsRepository {
 			);
 		}
 		return $out;
+	}
+
+	/**
+	 * Distinct errors (signatures) matching the filters: the pagination of the Logs screen.
+	 *
+	 * @param array{level?: string, search?: string} $filters
+	 */
+	public function count_errors( string $from, string $to, array $filters = array() ): int {
+		$rows = $this->select_errors( 'COUNT(DISTINCT signature) AS n', $from, $to, $filters, '' );
+		return (int) ( $rows[0]['n'] ?? 0 );
+	}
+
+	/**
+	 * Totals of the Logs screen cards for a period: every occurrence, per level, and distinct errors.
+	 *
+	 * @return array{total: int, distinct: int, levels: array<string, int>}
+	 */
+	public function error_totals( string $from, string $to ): array {
+		$out = array(
+			'total'    => 0,
+			'distinct' => 0,
+			'levels'   => array_fill_keys( Sanitizer::LEVELS, 0 ),
+		);
+		// The level is part of the signature, so distinct signatures per level add up.
+		foreach ( $this->select_errors( 'level, SUM(count) AS n, COUNT(DISTINCT signature) AS d', $from, $to, array(), 'GROUP BY level' ) as $row ) {
+			$out['total']    += (int) $row['n'];
+			$out['distinct'] += (int) $row['d'];
+			if ( array_key_exists( (string) $row['level'], $out['levels'] ) ) {
+				$out['levels'][ (string) $row['level'] ] = (int) $row['n'];
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * The most recent occurrence of each signature in the period: stack, URL and user agent for the expanded row.
+	 *
+	 * @param list<string> $signatures
+	 * @return array<string, array{stack: string, url: string, ua: string, last_seen: string}>
+	 */
+	public function latest_samples( array $signatures, string $from = '', string $to = '' ): array {
+		$signatures = array_values( array_unique( array_filter( array_map( 'strval', $signatures ) ) ) );
+		if ( ! $signatures ) {
+			return array();
+		}
+		global $wpdb;
+		list( $where, $args ) = Range::where( $from, $to );
+		$where .= ( '' === $where ? 'WHERE' : ' AND' ) . ' kind = %s AND signature IN (' . implode( ', ', array_fill( 0, count( $signatures ), '%s' ) ) . ')';
+		$args   = array_merge( $args, array( Schema::KIND_ERROR ), $signatures );
+		$sql    = 'SELECT signature, stack, url, ua, created_at FROM ' . Schema::logs_table() . " {$where} ORDER BY created_at DESC, id DESC";
+		$out    = array();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- custom table, placeholders built above.
+		foreach ( (array) $wpdb->get_results( $wpdb->prepare( $sql, $args ), ARRAY_A ) as $row ) {
+			$key = (string) $row['signature'];
+			if ( isset( $out[ $key ] ) ) {
+				continue;
+			}
+			$out[ $key ] = array(
+				'stack'     => (string) $row['stack'],
+				'url'       => (string) $row['url'],
+				'ua'        => (string) $row['ua'],
+				'last_seen' => (string) $row['created_at'],
+			);
+		}
+		return $out;
+	}
+
+	/** Deletes error entries only (never accesses or metrics): all of them, or those last seen before `$before` (UTC). */
+	public function clear_errors( string $before = '' ): int {
+		return $this->prune( Schema::KIND_ERROR, '' === $before ? '9999-12-31 23:59:59' : $before );
 	}
 
 	/**
@@ -176,6 +247,34 @@ class LogsRepository {
 			$total  += $deleted;
 		} while ( $deleted === $chunk );
 		return $total;
+	}
+
+	/**
+	 * SELECT on error entries with the period, an optional level and an optional LIKE search on message or path.
+	 *
+	 * @param array{level?: string, search?: string} $filters
+	 * @return list<array<string, string>>
+	 */
+	private function select_errors( string $columns, string $from, string $to, array $filters, string $tail ): array {
+		global $wpdb;
+		list( $where, $args ) = Range::where( $from, $to );
+		$where .= ( '' === $where ? 'WHERE' : ' AND' ) . ' kind = %s';
+		$args[] = Schema::KIND_ERROR;
+		$level  = (string) ( $filters['level'] ?? '' );
+		if ( in_array( $level, Sanitizer::LEVELS, true ) ) {
+			$where .= ' AND level = %s';
+			$args[] = $level;
+		}
+		$search = trim( (string) ( $filters['search'] ?? '' ) );
+		if ( '' !== $search ) {
+			$like   = '%' . $wpdb->esc_like( $search ) . '%';
+			$where .= ' AND (message LIKE %s OR path LIKE %s)';
+			$args[] = $like;
+			$args[] = $like;
+		}
+		$sql = "SELECT {$columns} FROM " . Schema::logs_table() . " {$where} {$tail}";
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- custom table, placeholders built above.
+		return (array) $wpdb->get_results( $wpdb->prepare( $sql, $args ), ARRAY_A );
 	}
 
 	/** @return list<array<string, string>> */
