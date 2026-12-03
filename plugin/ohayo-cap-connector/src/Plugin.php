@@ -10,9 +10,14 @@ declare(strict_types=1);
 namespace OhayoCap;
 
 use OhayoCap\Admin\Branding;
+use OhayoCap\Analytics\EventsRepository;
+use OhayoCap\Analytics\LogsRepository;
+use OhayoCap\Analytics\Schema as AnalyticsSchema;
+use OhayoCap\Analytics\Service as AnalyticsService;
 use OhayoCap\Admin\PollPage;
 use OhayoCap\Admin\SettingsPage;
 use OhayoCap\Admin\SignupsPage;
+use OhayoCap\Api\AnalyticsRoute;
 use OhayoCap\Api\Router;
 use OhayoCap\Api\SignupsRoute;
 use OhayoCap\Core\Cache;
@@ -70,6 +75,26 @@ final class Plugin {
 		( new SignupsPage( $signups_repository ) )->register_hooks();
 
 		( new PollPage( $poll_repository ) )->register_hooks();
+
+		// Analytics events and frontend logs (DVB-739): tables on activation and after an update, daily retention job.
+		AnalyticsSchema::maybe_install();
+		$events_repository = new EventsRepository();
+		$logs_repository   = new LogsRepository();
+		$analytics         = new AnalyticsService( $events_repository, $logs_repository, $repository, $logger );
+		$analytics->register_hooks();
+		( new AnalyticsRoute( $analytics, $events_repository, $logs_repository ) )->register_hooks();
+	}
+
+	/** Activation: every table the plugin owns, and the daily retention job. */
+	public static function activate(): void {
+		SignupsSchema::install();
+		PollSchema::install();
+		AnalyticsSchema::install();
+		AnalyticsService::schedule();
+	}
+
+	public static function deactivate(): void {
+		AnalyticsService::unschedule();
 	}
 
 	public static function woocommerce_missing_notice(): void {

@@ -20,6 +20,12 @@ use OhayoCap\Signups\Repository as SignupsRepository;
 use OhayoCap\Signups\Schema as SignupsSchema;
 use OhayoCap\Signups\Service as SignupsService;
 use OhayoCap\Api\SignupsRoute;
+use OhayoCap\Analytics\EventsRepository;
+use OhayoCap\Analytics\LogsRepository;
+use OhayoCap\Analytics\Range;
+use OhayoCap\Analytics\Sanitizer;
+use OhayoCap\Analytics\Schema as AnalyticsSchema;
+use OhayoCap\Analytics\Service as AnalyticsService;
 
 $fail = 0;
 $check = static function ( string $name, bool $ok ) use ( &$fail ): void {
@@ -500,6 +506,153 @@ $check( 'poll csv: UTF-8 BOM, header and one line per answer', 0 === strpos( $cs
 $check( 'poll csv: accents survive and answers read Sim/Não', false !== strpos( $csv, 'São Paulo' ) && false !== strpos( $csv, ',Sim,' ) && false !== strpos( $csv, ',Não,' ) );
 $check( 'poll csv: formulas are neutralised', false !== strpos( $csv, "'=HYPERLINK" ) && "'=1+1" === PollPage::cell( '=1+1' ) && "'@SUM(A1)" === PollPage::cell( '@SUM(A1)' ) && "'-2" === PollPage::cell( '-2' ) && "'+3" === PollPage::cell( '+3' ) && 'São Paulo' === PollPage::cell( 'São Paulo' ) );
 
+// Analytics events and frontend logs (DVB-739): tables, ingest endpoints, validation, privacy, aggregates, retention.
+AnalyticsSchema::maybe_install();
+$events_table = AnalyticsSchema::events_table();
+$logs_table   = AnalyticsSchema::logs_table();
+$wpdb->query( "DELETE FROM {$events_table}" ); // phpcs:ignore
+$wpdb->query( "DELETE FROM {$logs_table}" ); // phpcs:ignore
+$events_repo = new EventsRepository();
+$logs_repo   = new LogsRepository();
+$analytics   = new AnalyticsService( $events_repo, $logs_repo, $repo, $logger );
+$send        = static function ( string $endpoint, $body, ?string $given ) {
+	$request = new WP_REST_Request( 'POST', '/ohayo/v1/' . $endpoint );
+	$request->set_header( 'content-type', 'application/json' );
+	if ( null !== $given ) {
+		$request->set_header( 'x-ohayo-secret', $given );
+	}
+	$request->set_body( is_string( $body ) ? $body : wp_json_encode( $body ) );
+	return rest_do_request( $request );
+};
+$count_events = static fn (): int => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$events_table}" ); // phpcs:ignore
+$count_logs   = static fn (): int => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$logs_table}" ); // phpcs:ignore
+
+$check( 'analytics: both tables exist and the schema version is stored', $events_table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $events_table ) ) && $logs_table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $logs_table ) ) && AnalyticsSchema::VERSION === get_option( AnalyticsSchema::VERSION_OPTION ) );
+$check( 'analytics: the daily retention job is scheduled', false !== wp_next_scheduled( AnalyticsService::CRON_HOOK ) );
+$one_event = array( 'events' => array( array( 'type' => 'page_view', 'path' => '/' ) ) );
+$check( 'events: no secret is 401', 401 === $send( 'events', $one_event, null )->get_status() );
+$check( 'events: a wrong secret is 401 and writes nothing', 401 === $send( 'events', $one_event, 'nope' )->get_status() && 0 === $count_events() );
+$check( 'logs: a wrong secret is 401', 401 === $send( 'logs', array( 'message' => 'x' ), 'nope' )->get_status() && 0 === $count_logs() );
+$check( 'events/logs: GET is not served to the public', in_array( rest_do_request( new WP_REST_Request( 'GET', '/ohayo/v1/events' ) )->get_status(), array( 404, 405 ), true ) );
+$check( 'stats: reads need a logged-in admin', in_array( rest_do_request( new WP_REST_Request( 'GET', '/ohayo/v1/stats/events' ) )->get_status(), array( 401, 403 ), true ) && in_array( rest_do_request( new WP_REST_Request( 'GET', '/ohayo/v1/stats/logs' ) )->get_status(), array( 401, 403 ), true ) );
+
+$sid  = 'sess_aaaaaaaa1';
+$sid2 = 'sess_bbbbbbbb2';
+$now  = time();
+$batch = array(
+	'events' => array(
+		array( 'type' => 'page_view', 'path' => '/?email=voce@email.com', 'session_id' => $sid, 'ts' => $now * 1000 ),
+		array( 'type' => 'channel_view', 'channel' => 'Drop', 'path' => '/', 'session_id' => $sid ),
+		array( 'type' => 'store_click', 'target' => 'header:loja', 'path' => '/', 'session_id' => $sid, 'meta' => array( 'store' => true, 'email' => 'voce@email.com', 'pos' => 2 ) ),
+		array( 'type' => 'signup', 'target' => 'form', 'session_id' => $sid, 'meta' => array( 'status' => 'ok' ) ),
+		array( 'type' => 'page_view', 'path' => '/', 'session_id' => $sid2 ),
+		array( 'type' => 'click', 'target' => 'footer:instagram', 'session_id' => $sid2 ),
+		array( 'type' => 'click', 'target' => 'footer:instagram', 'session_id' => $sid2 ),
+		array( 'type' => 'teleport', 'path' => '/' ),
+		array( 'type' => 'click', 'meta' => array( 'nested' => array( 1 ) ) ),
+	),
+);
+$res = $send( 'events', $batch, $secret );
+$check( 'events: a batch is 201 with 7 accepted and 2 rejected, each with its reason', 201 === $res->get_status() && 7 === $res->get_data()['accepted'] && 2 === $res->get_data()['rejected'] && isset( ( (array) $res->get_data()['errors'] )[7]['type'], ( (array) $res->get_data()['errors'] )[8]['meta'] ) && 7 === $count_events() );
+$check( 'events: a plain JSON list and a single object are accepted too', 201 === $send( 'events', array( array( 'type' => 'poll', 'target' => 'yes' ) ), $secret )->get_status() && 201 === $send( 'events', array( 'type' => 'player', 'target' => 'play' ), $secret )->get_status() && 9 === $count_events() );
+$stored_row = $wpdb->get_row( "SELECT * FROM {$events_table} WHERE type = 'store_click'", ARRAY_A ); // phpcs:ignore
+$first_row  = $wpdb->get_row( "SELECT * FROM {$events_table} WHERE type = 'page_view' ORDER BY id ASC LIMIT 1", ARRAY_A ); // phpcs:ignore
+$check( 'events privacy: the query string is cut from the path', '/' === $first_row['path'] );
+$check( 'events privacy: the session id is stored only as a hash', '' !== $first_row['session_hash'] && $sid !== $first_row['session_hash'] && 32 === strlen( $first_row['session_hash'] ) );
+$check( 'events privacy: a contact key in meta is dropped, the rest kept', array( 'store' => true, 'pos' => 2 ) === json_decode( $stored_row['meta'], true ) );
+$check( 'events: the channel is a lower-case slug', 'drop' === $wpdb->get_var( "SELECT channel FROM {$events_table} WHERE type = 'channel_view'" ) ); // phpcs:ignore
+$check( 'events: a timestamp in the future or too old becomes the arrival time', Sanitizer::time( $now + 3600, $now ) === gmdate( 'Y-m-d H:i:s', $now ) && Sanitizer::time( $now - 3 * 86400, $now ) === gmdate( 'Y-m-d H:i:s', $now ) && Sanitizer::time( ( $now - 60 ) * 1000, $now ) === gmdate( 'Y-m-d H:i:s', $now - 60 ) );
+$check( 'events: an empty body, an empty list and a batch over 50 are 400', 400 === $send( 'events', '', $secret )->get_status() && 400 === $send( 'events', array( 'events' => array() ), $secret )->get_status() && 400 === $send( 'events', array( 'events' => array_fill( 0, 51, array( 'type' => 'click' ) ) ), $secret )->get_status() );
+$check( 'events: a batch where nothing is valid is 400', 400 === $send( 'events', array( array( 'type' => 'nope' ) ), $secret )->get_status() );
+$check( 'events: a body over 64 KB is 413', 413 === $send( 'events', array( 'events' => array( array( 'type' => 'click', 'target' => str_repeat( 'x', 70000 ) ) ) ), $secret )->get_status() );
+
+$range = Range::parse( '', '' );
+$check( 'events stats: totals by type', 9 === $events_repo->count( $range['from'], $range['to'] ) && 2 === $events_repo->by_type( $range['from'], $range['to'] )['page_view'] && 2 === $events_repo->by_type( $range['from'], $range['to'] )['click'] );
+$targets = $events_repo->by_target( $range['from'], $range['to'], 'click' );
+$check( 'events stats: most clicked target with its sessions', 'footer:instagram' === $targets[0]['target'] && 2 === $targets[0]['count'] && 1 === $targets[0]['sessions'] );
+$check( 'events stats: per day groups by local day', 2 === array_sum( array_column( array_filter( $events_repo->per_day( $range['from'], $range['to'] ), static fn ( $r ) => 'page_view' === $r['type'] ), 'count' ) ) );
+$check( 'events stats: channel views per channel', array( array( 'channel' => 'drop', 'count' => 1 ) ) === $events_repo->by_channel( $range['from'], $range['to'] ) );
+$funnel = array_column( $events_repo->funnel( $range['from'], $range['to'] ), 'sessions', 'step' );
+$check( 'events stats: funnel visit 2 > channel 1 > store 1 > signup 1', array( 'page_view' => 2, 'channel_view' => 1, 'store_click' => 1, 'signup' => 1 ) === $funnel );
+
+$logs_batch = array(
+	'logs' => array(
+		array( 'level' => 'error', 'message' => 'TypeError: x is undefined for voce@email.com', 'stack' => "at a (app.js:1:2)\nat b", 'url' => 'https://ohayo.test/drop?utm=x#y', 'ua' => 'Mozilla/5.0', 'session_id' => $sid ),
+		array( 'level' => 'error', 'message' => 'TypeError: x is undefined for voce@email.com', 'stack' => "at a (app.js:1:2)\nat c", 'url' => 'https://ohayo.test/drop' ),
+		array( 'kind' => 'error', 'level' => 'warn', 'message' => 'slow image', 'path' => '/' ),
+		array( 'kind' => 'access', 'path' => '/?ref=x', 'referrer' => 'https://www.Google.com/search?q=ohayo', 'utm_source' => 'Instagram', 'device' => 'mobile', 'browser' => 'Safari', 'os' => 'iOS', 'country' => 'br', 'status' => 200, 'duration_ms' => 123, 'bot' => false ),
+		array( 'kind' => 'access', 'path' => '/', 'device' => 'toaster', 'status' => 200, 'bot' => true ),
+		array( 'kind' => 'metric', 'name' => 'LCP', 'value' => 1800.5, 'rating' => 'good', 'path' => '/' ),
+		array( 'kind' => 'metric', 'name' => 'LCP', 'value' => 4200, 'rating' => 'poor', 'path' => '/' ),
+		array( 'kind' => 'metric', 'name' => 'api:signup', 'value' => 340, 'status' => 201, 'duration_ms' => 340 ),
+		array( 'kind' => 'metric', 'name' => 'bad name!', 'value' => 'abc' ),
+		array( 'kind' => 'access' ),
+		array( 'kind' => 'debug', 'message' => 'x' ),
+		array( 'level' => 'error' ),
+	),
+);
+$res = $send( 'logs', $logs_batch, $secret );
+$check( 'logs: a mixed batch is 201 with 8 accepted and 4 rejected', 201 === $res->get_status() && 8 === $res->get_data()['accepted'] && 4 === $res->get_data()['rejected'] );
+$check( 'logs: the same error twice the same day is one row with count 2', 1 === (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$logs_table} WHERE kind = 'error' AND message LIKE 'TypeError%'" ) && 2 === (int) $wpdb->get_var( "SELECT count FROM {$logs_table} WHERE kind = 'error' AND message LIKE 'TypeError%'" ) ); // phpcs:ignore
+$err = $wpdb->get_row( "SELECT * FROM {$logs_table} WHERE kind = 'error' AND message LIKE 'TypeError%'", ARRAY_A ); // phpcs:ignore
+$check( 'logs privacy: an e-mail in the message is redacted, the URL loses query and fragment, path comes from the URL', str_contains( $err['message'], '[redacted]' ) && ! str_contains( $err['message'], '@' ) && 'https://ohayo.test/drop' === $err['url'] && '/drop' === $err['path'] );
+$check( 'logs: "warn" is stored as warning', 'warning' === $wpdb->get_var( "SELECT level FROM {$logs_table} WHERE message = 'slow image'" ) ); // phpcs:ignore
+$acc = $wpdb->get_row( "SELECT * FROM {$logs_table} WHERE kind = 'access' AND bot = 0", ARRAY_A ); // phpcs:ignore
+$check( 'logs access: referrer domain only, UTM slug, upper-case country, status and time', 'google.com' === $acc['referrer'] && 'instagram' === $acc['utm_source'] && 'BR' === $acc['country'] && 200 === (int) $acc['status'] && 123 === (int) $acc['duration_ms'] && '/' === $acc['path'] );
+$check( 'logs access: an unknown device becomes "other", the bot flag is kept', 'other' === $wpdb->get_var( "SELECT device FROM {$logs_table} WHERE kind = 'access' AND bot = 1" ) ); // phpcs:ignore
+$check( 'logs: no IP column in either table', ! in_array( 'ip', $wpdb->get_col( "SHOW COLUMNS FROM {$logs_table}" ), true ) && ! in_array( 'ip', $wpdb->get_col( "SHOW COLUMNS FROM {$events_table}" ), true ) ); // phpcs:ignore
+
+$check( 'logs stats: totals per kind (errors count every occurrence)', array( 'error' => 3, 'access' => 2, 'metric' => 3 ) === $logs_repo->totals( $range['from'], $range['to'] ) );
+$errors_list = $logs_repo->errors( $range['from'], $range['to'] );
+$check( 'logs stats: errors grouped by signature with their count', 2 === count( $errors_list ) && 2 === max( array_column( $errors_list, 'count' ) ) );
+$metrics = array_column( $logs_repo->metrics( $range['from'], $range['to'] ), null, 'name' );
+$check( 'logs stats: metric summary per name (avg, max, ratings)', 2 === $metrics['LCP']['count'] && 1 === $metrics['LCP']['good'] && 1 === $metrics['LCP']['poor'] && 4200.0 === $metrics['LCP']['max'] && 3000.25 === $metrics['LCP']['avg'] && 1 === $metrics['api:signup']['count'] );
+$top_ref = $logs_repo->top( 'access', 'referrer', $range['from'], $range['to'] );
+$check( 'logs stats: top values of a column, and an unknown column gives nothing', in_array( array( 'value' => 'google.com', 'count' => 1 ), $top_ref, true ) && array() === $logs_repo->top( 'access', 'id; DROP TABLE x', $range['from'], $range['to'] ) );
+$check( 'logs stats: recent accesses newest first', 2 === count( $logs_repo->recent( 'access' ) ) );
+
+// Read endpoints as an admin.
+$admin_id = (int) ( get_users( array( 'role' => 'administrator', 'number' => 1, 'fields' => 'ID' ) )[0] ?? 0 );
+$previous = get_current_user_id();
+wp_set_current_user( $admin_id );
+$get = static function ( string $route, array $params ) {
+	$request = new WP_REST_Request( 'GET', $route );
+	$request->set_query_params( $params );
+	return rest_do_request( $request );
+};
+$r = $get( '/ohayo/v1/stats/events', array( 'report' => 'funnel' ) );
+$check( 'stats rest: the funnel is served to an admin', 200 === $r->get_status() && 2 === $r->get_data()['data'][0]['sessions'] && isset( $r->get_data()['from'], $r->get_data()['to'] ) );
+$r = $get( '/ohayo/v1/stats/logs', array( 'report' => 'summary' ) );
+$check( 'stats rest: the logs summary is served to an admin', 200 === $r->get_status() && 3 === $r->get_data()['data']['error'] );
+$check( 'stats rest: an unknown report or kind is 400', 400 === $get( '/ohayo/v1/stats/events', array( 'report' => 'x' ) )->get_status() && 400 === $get( '/ohayo/v1/stats/logs', array( 'kind' => 'x' ) )->get_status() );
+wp_set_current_user( $previous );
+
+// Rate limit: the per-minute budget is shared by all callers of one endpoint.
+add_filter( 'ohayo_cap_analytics_rate_limit', $low_limit = static fn (): int => 2 );
+delete_transient( 'ohayo_cap_rl_events_' . gmdate( 'YmdHi' ) );
+$codes = array();
+foreach ( range( 1, 3 ) as $n ) {
+	$codes[] = $send( 'events', array( 'type' => 'click' ), $secret )->get_status();
+}
+remove_filter( 'ohayo_cap_analytics_rate_limit', $low_limit );
+delete_transient( 'ohayo_cap_rl_events_' . gmdate( 'YmdHi' ) );
+$check( 'events: over the per-minute limit is 429', array( 201, 201, 429 ) === $codes );
+
+// Retention: accesses are kept the shortest by default; old rows go, recent ones stay.
+$check( 'retention: defaults are events 180, errors 90, accesses 30, metrics 60 days', 180 === $analytics->retention_days( 'events' ) && 90 === $analytics->retention_days( 'error' ) && 30 === $analytics->retention_days( 'access' ) && 60 === $analytics->retention_days( 'metric' ) );
+$old = static fn ( int $days ): string => gmdate( 'Y-m-d H:i:s', $now - $days * DAY_IN_SECONDS );
+$wpdb->insert( $events_table, array( 'type' => 'click', 'created_at' => $old( 200 ) ) );
+$wpdb->insert( $logs_table, array( 'kind' => 'access', 'path' => '/old', 'first_seen' => $old( 40 ), 'created_at' => $old( 40 ) ) );
+$wpdb->insert( $logs_table, array( 'kind' => 'error', 'message' => 'old but kept', 'first_seen' => $old( 40 ), 'created_at' => $old( 40 ) ) );
+$wpdb->insert( $logs_table, array( 'kind' => 'error', 'message' => 'too old', 'first_seen' => $old( 100 ), 'created_at' => $old( 100 ) ) );
+$wpdb->insert( $logs_table, array( 'kind' => 'metric', 'name' => 'LCP', 'value' => 1, 'first_seen' => $old( 61 ), 'created_at' => $old( 61 ) ) );
+$before_events = $count_events();
+$before_logs   = $count_logs();
+$pruned        = $analytics->prune( $now );
+$check( 'retention: one old event, one old access, one old error and one old metric are deleted', array( 'events' => 1, 'error' => 1, 'access' => 1, 'metric' => 1 ) === $pruned && $before_events - 1 === $count_events() && $before_logs - 3 === $count_logs() );
+$check( 'retention: a 40-day-old error is kept while a 40-day-old access is not', '1' === $wpdb->get_var( "SELECT COUNT(*) FROM {$logs_table} WHERE message = 'old but kept'" ) && '0' === $wpdb->get_var( "SELECT COUNT(*) FROM {$logs_table} WHERE path = '/old'" ) ); // phpcs:ignore
+$check( 'retention: the days come from the settings', 30 === $analytics->retention_days( 'access' ) && array_key_exists( 'retention_access_days', Schema::fields() ) && 'loja' === Schema::fields()['retention_access_days']['group'] );
+
 // Release (DVB-712): the version is the same in the header and in the constant, and uninstall removes what the plugin wrote.
 $headerData = get_plugin_data( OHAYO_CAP_FILE, false, false );
 $check( 'release: the plugin header version equals OHAYO_CAP_VERSION', '' !== $headerData['Version'] && OHAYO_CAP_VERSION === $headerData['Version'] );
@@ -523,6 +676,9 @@ $check( 'uninstall: another plugin\'s transient is left alone', 'keep' === get_t
 delete_transient( 'someone_elses_transient' );
 $check( 'uninstall: the poll answers table and its version are gone', null === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $poll_table ) ) && false === get_option( PollSchema::VERSION_OPTION ) );
 PollSchema::maybe_install(); // The plugin stays installed in this container: bring the table back.
+$check( 'uninstall: the analytics tables, their version and the retention job are gone', null === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $events_table ) ) && null === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $logs_table ) ) && false === get_option( AnalyticsSchema::VERSION_OPTION ) && false === wp_next_scheduled( AnalyticsService::CRON_HOOK ) );
+AnalyticsSchema::maybe_install();
+AnalyticsService::schedule();
 $check( 'poll: the table is created again when the version is missing', $poll_table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $poll_table ) ) );
 
 if ( null === $stored ) {
