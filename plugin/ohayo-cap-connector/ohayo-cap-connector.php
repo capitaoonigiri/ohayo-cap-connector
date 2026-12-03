@@ -37,5 +37,6 @@ spl_autoload_register(
 	}
 );
 
-register_activation_hook( __FILE__, array( \OhayoCap\Signups\Schema::class, 'install' ) );
+register_activation_hook( __FILE__, array( \OhayoCap\Plugin::class, 'activate' ) );
+register_deactivation_hook( __FILE__, array( \OhayoCap\Plugin::class, 'deactivate' ) );
 add_action( 'plugins_loaded', array( \OhayoCap\Plugin::class, 'boot' ) );

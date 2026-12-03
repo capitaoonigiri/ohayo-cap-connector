@@ -329,6 +329,12 @@ final class Schema {
 		$f['player_enabled'] = self::field( 'loja', self::TYPE_BOOL, __( 'Mostrar o player flutuante', 'ohayo-cap-connector' ), array( 'default' => true ) );
 		$f['allowed_origin'] = self::field( 'loja', self::TYPE_ORIGINS, __( 'Origem permitida (CORS)', 'ohayo-cap-connector' ), array( 'default' => array(), 'help' => __( 'Um site por linha, só protocolo e domínio. Ex.: https://ohayo.com.br. Só essas origens leem a API pelo navegador.', 'ohayo-cap-connector' ) ) );
 
+		// Retention of the analytics stored by the plugin (DVB-739): a daily job deletes what is older. Read by the plugin, not the landing.
+		$f['retention_events_days']  = self::field( 'loja', self::TYPE_NUMBER, __( 'Guardar eventos (cliques, visitas, leads) por quantos dias', 'ohayo-cap-connector' ), array( 'default' => 180, 'required' => true, 'min' => 1, 'max' => 730, 'help' => __( 'Os gráficos do painel usam esses eventos. De 1 a 730 dias; uma rotina diária apaga os mais antigos.', 'ohayo-cap-connector' ) ) );
+		$f['retention_errors_days']  = self::field( 'loja', self::TYPE_NUMBER, __( 'Guardar erros do site por quantos dias', 'ohayo-cap-connector' ), array( 'default' => 90, 'required' => true, 'min' => 1, 'max' => 730 ) );
+		$f['retention_access_days']  = self::field( 'loja', self::TYPE_NUMBER, __( 'Guardar acessos por quantos dias', 'ohayo-cap-connector' ), array( 'default' => 30, 'required' => true, 'min' => 1, 'max' => 730, 'help' => __( 'Os acessos são o registro mais volumoso, por isso ficam menos tempo.', 'ohayo-cap-connector' ) ) );
+		$f['retention_metrics_days'] = self::field( 'loja', self::TYPE_NUMBER, __( 'Guardar dados de monitoramento por quantos dias', 'ohayo-cap-connector' ), array( 'default' => 60, 'required' => true, 'min' => 1, 'max' => 730 ) );
+
 		return $f;
 	}
 

@@ -29,3 +29,8 @@ $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LI
 // The poll answers table. uninstall.php runs without the plugin's autoloader, so the name is built here.
 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- one-off cleanup on uninstall.
 $wpdb->query( 'DROP TABLE IF EXISTS ' . $wpdb->prefix . 'ohayo_poll_answers' );
+
+// Analytics events and frontend logs (DVB-739), their schema version and the retention job.
+require_once __DIR__ . '/src/Analytics/Schema.php';
+\OhayoCap\Analytics\Schema::drop();
+wp_clear_scheduled_hook( 'ohayo_cap_analytics_prune' );
