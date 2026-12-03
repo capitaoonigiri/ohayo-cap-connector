@@ -95,8 +95,9 @@ class Service {
 				$value = Schema::TYPE_TEXT === $def['type'] ? sanitize_text_field( (string) $raw ) : sanitize_textarea_field( (string) $raw );
 				$value = trim( $value );
 				if ( '' === $value ) {
+					// `empty_is_default`: clearing the field is how the editor brings the default back (Repository serves it).
 					/* translators: %s: field label. */
-					return $required ? sprintf( __( '%s é obrigatório.', 'ohayo-cap-connector' ), $label ) : array( '' );
+					return $required && empty( $def['empty_is_default'] ) ? sprintf( __( '%s é obrigatório.', 'ohayo-cap-connector' ), $label ) : array( '' );
 				}
 				if ( $max && mb_strlen( $value ) > $max ) {
 					/* translators: 1: field label, 2: character limit. */
@@ -105,6 +106,13 @@ class Service {
 				if ( ! empty( $def['pattern'] ) && 1 !== preg_match( (string) $def['pattern'], $value ) ) {
 					/* translators: %s: field label. */
 					return sprintf( __( '%s está num formato inválido (veja a dica do campo).', 'ohayo-cap-connector' ), $label );
+				}
+				if ( ! empty( $def['date'] ) ) {
+					$date = \DateTimeImmutable::createFromFormat( '!' . $def['date'], $value );
+					if ( false === $date || $date->format( (string) $def['date'] ) !== $value ) {
+						/* translators: %s: field label. */
+						return sprintf( __( '%s precisa ser uma data válida (aaaa-mm-dd).', 'ohayo-cap-connector' ), $label );
+					}
 				}
 				return array( $value );
 

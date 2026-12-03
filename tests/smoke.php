@@ -16,6 +16,7 @@ use OhayoCap\Settings\Defaults;
 use OhayoCap\Settings\Repository;
 use OhayoCap\Settings\Schema;
 use OhayoCap\Settings\Service;
+use OhayoCap\Settings\PrivacyDefault;
 use OhayoCap\Settings\Spotify;
 use OhayoCap\Signups\Csv;
 use OhayoCap\Signups\Repository as SignupsRepository;
@@ -98,7 +99,7 @@ $check( 'cache miss after flush', null === $cache->get( 'probe' ) );
 $service->save( $valid );
 $entry   = $landing->get();
 $payload = $entry['payload'];
-$check( 'landing: version and every section of the landing is served', 'ohayo/v1' === $payload['version'] && array( 'version', 'updatedAt', 'settings', 'meta', 'ticker', 'splash', 'hero', 'drop', 'protagonista', 'trilha', 'galera', 'event', 'signup', 'sisterBrand', 'header', 'footer', 'storeNotice' ) === array_keys( $payload ) );
+$check( 'landing: version and every section of the landing is served', 'ohayo/v1' === $payload['version'] && array( 'version', 'updatedAt', 'settings', 'meta', 'ticker', 'splash', 'hero', 'drop', 'protagonista', 'trilha', 'galera', 'event', 'signup', 'sisterBrand', 'header', 'footer', 'storeNotice', 'privacy' ) === array_keys( $payload ) );
 $check( 'landing: reflects the saved settings', 'Texto do topo.' === $payload['hero']['body'] && 'Drop 03 tá no ar.' === $payload['meta']['description'] && $valid['ticker'] === $payload['ticker'] );
 $check( 'landing: storeUrl falls back to the shop page', wc_get_page_permalink( 'shop' ) === $payload['settings']['storeUrl'] && true === $payload['settings']['playerEnabled'] );
 $check( 'landing: updatedAt is stamped on save', is_string( $payload['updatedAt'] ) && false !== strtotime( $payload['updatedAt'] ) );
@@ -234,7 +235,7 @@ $ids = array_keys( Schema::fields() );
 $legacy_ids = array( 'category', 'allowed_origin', 'store_url', 'playlist_url', 'instagram_url', 'player_enabled', 'meta_title', 'meta_description', 'ticker', 'hero_kicker', 'hero_title', 'hero_figcaption', 'hero_heading', 'hero_body', 'hero_cta_signup', 'hero_cta_store', 'cap_message_label', 'cap_message_body', 'og_image_id', 'sister_logo_id', 'footer_links' );
 $missing    = array_diff( $legacy_ids, $ids );
 $check( 'schema: every field that existed before still exists (saved settings keep working)' . ( $missing ? ' - missing: ' . implode( ', ', $missing ) : '' ), array() === $missing );
-$check( 'schema: tabs follow the page order', array( 'splash', 'topo', 'drop', 'protagonista', 'trilha', 'galera', 'role', 'cadastro', 'rodape', 'cabecalho', 'aviso', 'busca', 'loja' ) === array_keys( Schema::groups() ) );
+$check( 'schema: tabs follow the page order', array( 'splash', 'topo', 'drop', 'protagonista', 'trilha', 'galera', 'role', 'cadastro', 'rodape', 'cabecalho', 'aviso', 'busca', 'loja', 'privacidade' ) === array_keys( Schema::groups() ) );
 $check( 'schema: header and footer have their own tab (DVB-725)', array( 'cabecalho' ) === array_values( array_unique( array_map( static fn ( string $id ): string => Schema::fields()[ $id ]['group'], array( 'header_nav', 'header_store_label', 'footer_sign', 'footer_links', 'footer_tagline', 'instagram_url' ) ) ) ) );
 $check( 'schema: every field belongs to a tab', array() === array_diff( array_column( Schema::fields(), 'group' ), array_keys( Schema::groups() ) ) );
 $check( 'schema: the ticker is in the top tab, with the splash noted in its help', 'topo' === Schema::fields()['ticker']['group'] && str_contains( Schema::fields()['ticker']['help'], 'splash' ) );
@@ -384,6 +385,20 @@ ob_start();
 $prev->invoke( $page, 'https://example.com/x"><script>' );
 $none = (string) ob_get_clean();
 $check( 'spotify: the admin shows the embed player (152px, lazy, encrypted-media) for a saved playlist, nothing for an invalid value', str_contains( $html, 'src="https://open.spotify.com/embed/playlist/' . $pl . '"' ) && str_contains( $html, 'height="152"' ) && str_contains( $html, 'loading="lazy"' ) && str_contains( $html, 'allow="encrypted-media"' ) && str_contains( $html, 'title="' ) && '' === $none );
+
+// Privacy page (DVB-745): tab 14, the reviewed default text, the payload's `privacy`.
+$privacy_sha = '42fefd3082fb16255f49b095f62b20f95573e0753415027a84502c77efacdbc6';
+$check( 'privacy: the default body is the reviewed text, byte for byte', $privacy_sha === hash( 'sha256', PrivacyDefault::body() ) && PrivacyDefault::body() === Schema::defaults()['privacy_body'] );
+$check( 'privacy: the fields live in the Privacidade tab with their defaults', array( 'privacidade' ) === array_values( array_unique( array_map( static fn ( string $id ): string => Schema::fields()[ $id ]['group'], array( 'privacy_title', 'privacy_updated', 'privacy_body' ) ) ) ) && 'Política de privacidade' === Schema::defaults()['privacy_title'] && '2026-12-03' === Schema::defaults()['privacy_updated'] && str_contains( Schema::group_intro( 'privacidade' ), 'revisão jurídica' ) );
+update_option( Repository::OPTION, array( 'category' => 'ohayo-vazia-teste' ), false );
+$pv = $landing->build()['privacy'];
+$check( 'privacy: a fresh install serves { title, updatedAt, body } with the defaults', array( 'title', 'updatedAt', 'body' ) === array_keys( $pv ) && 'Política de privacidade' === $pv['title'] && '2026-12-03' === $pv['updatedAt'] && PrivacyDefault::body() === $pv['body'] );
+$edited_body = "Texto novo.\n\n## Seção\n\n- **Item:** um.\n- Item dois.";
+$check( 'privacy: an edited title, date and body save and reach the payload (line breaks kept)', array() === $service->save( array_merge( $base, array( 'category' => 'ohayo', 'privacy_title' => 'Privacidade', 'privacy_updated' => '2027-01-15', 'privacy_body' => $edited_body ) ) ) && array( 'title' => 'Privacidade', 'updatedAt' => '2027-01-15', 'body' => $edited_body ) === $landing->build()['privacy'] );
+$check( 'privacy: a body saved empty is accepted and serves the default again', array() === $service->save( array_merge( $base, array( 'category' => 'ohayo', 'privacy_body' => '   ' ) ) ) && PrivacyDefault::body() === $landing->build()['privacy']['body'] );
+$check( 'privacy: a made-up date, a wrong format, a title over 80 and a body over 20000 characters are rejected', isset( $bad( array( 'privacy_updated' => '2026-02-30' ) )['privacy_updated'] ) && isset( $bad( array( 'privacy_updated' => '03/12/2026' ) )['privacy_updated'] ) && isset( $bad( array( 'privacy_title' => str_repeat( 'x', 81 ) ) )['privacy_title'] ) && isset( $bad( array( 'privacy_body' => str_repeat( 'x', 20001 ) ) )['privacy_body'] ) && isset( $bad( array( 'privacy_title' => '' ) )['privacy_title'] ) );
+$check( 'privacy: HTML in the body is stripped (the landing renders plain text)', ! str_contains( $service->validate( array_merge( $base, array( 'privacy_body' => "Oi <script>alert(1)</script>\n\n**ok**" ) ) )['values']['privacy_body'], '<script' ) );
+update_option( Repository::OPTION, array( 'category' => 'ohayo-vazia-teste' ), false );
 
 // Photo lists (DVB-726): any count within the limits, in the order posted, each photo with a caption.
 $slot  = static fn ( string $key, string $caption, string $element = '' ): array => array( 'image' => '0', 'slot' => $key, 'caption' => $caption, 'element' => $element );

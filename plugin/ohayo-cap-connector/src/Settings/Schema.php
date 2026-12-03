@@ -61,6 +61,7 @@ final class Schema {
 			'aviso'       => __( '11 · Aviso da loja', 'ohayo-cap-connector' ),
 			'busca'       => __( '12 · Busca e compartilhamento', 'ohayo-cap-connector' ),
 			'loja'        => __( '13 · Loja e ajustes', 'ohayo-cap-connector' ),
+			'privacidade' => __( '14 · Privacidade', 'ohayo-cap-connector' ),
 		);
 	}
 
@@ -80,6 +81,7 @@ final class Schema {
 			'aviso'        => __( 'A janela que abre antes da primeira ida à loja, quando alguém clica num link de compra.', 'ohayo-cap-connector' ),
 			'busca'        => __( 'O que aparece no Google e quando alguém compartilha o link. Não aparece na página em si.', 'ohayo-cap-connector' ),
 			'loja'         => __( 'Ajustes técnicos: a loja, o player flutuante e quais sites podem ler esta API.', 'ohayo-cap-connector' ),
+			'privacidade'  => __( 'O texto da página /privacidade do site (política de privacidade, LGPD). Não aparece na landing em si. Qualquer mudança aqui precisa de revisão jurídica antes de salvar.', 'ohayo-cap-connector' ),
 		);
 		return $intro[ $group ] ?? '';
 	}
@@ -336,6 +338,11 @@ final class Schema {
 		$f['retention_errors_days']  = self::field( 'loja', self::TYPE_NUMBER, __( 'Guardar erros do site por quantos dias', 'ohayo-cap-connector' ), array( 'default' => 90, 'required' => true, 'min' => 1, 'max' => 730 ) );
 		$f['retention_access_days']  = self::field( 'loja', self::TYPE_NUMBER, __( 'Guardar acessos por quantos dias', 'ohayo-cap-connector' ), array( 'default' => 30, 'required' => true, 'min' => 1, 'max' => 730, 'help' => __( 'Os acessos são o registro mais volumoso, por isso ficam menos tempo.', 'ohayo-cap-connector' ) ) );
 		$f['retention_metrics_days'] = self::field( 'loja', self::TYPE_NUMBER, __( 'Guardar dados de monitoramento por quantos dias', 'ohayo-cap-connector' ), array( 'default' => 60, 'required' => true, 'min' => 1, 'max' => 730 ) );
+
+		// 14 · Privacidade: the text of the site's /privacidade page (DVB-745). Not part of the landing page itself.
+		$f['privacy_title']   = self::field( 'privacidade', self::TYPE_TEXT, __( 'Título da página', 'ohayo-cap-connector' ), array( 'default' => 'Política de privacidade', 'required' => true, 'max' => 80 ) );
+		$f['privacy_updated'] = self::field( 'privacidade', self::TYPE_TEXT, __( 'Atualizada em', 'ohayo-cap-connector' ), array( 'default' => '2026-12-03', 'required' => true, 'max' => 10, 'date' => 'Y-m-d', 'help' => __( 'A data da última revisão do texto. Mude quando o texto mudar.', 'ohayo-cap-connector' ) ) );
+		$f['privacy_body']    = self::field( 'privacidade', self::TYPE_TEXTAREA, __( 'Texto', 'ohayo-cap-connector' ), array( 'default' => PrivacyDefault::body(), 'required' => true, 'max' => 20000, 'rows' => 24, 'empty_is_default' => true, 'help' => __( 'Formatação: "## " no começo da linha faz um título, "- " faz um item de lista, **negrito** deixa em negrito e uma linha em branco separa os parágrafos. Vazio: volta o texto padrão.', 'ohayo-cap-connector' ) ) );
 
 		return $f;
 	}

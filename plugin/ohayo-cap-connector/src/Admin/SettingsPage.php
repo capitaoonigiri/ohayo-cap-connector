@@ -196,7 +196,7 @@ class SettingsPage {
 						printf( '<label><input type="checkbox" id="%1$s" name="%2$s" value="1" %3$s /> %4$s</label>', esc_attr( $dom ), esc_attr( $name ), checked( ! empty( $value ), true, false ), esc_html__( 'Ligado', 'ohayo-cap-connector' ) );
 						break;
 					case Schema::TYPE_TEXTAREA:
-						printf( '<textarea id="%1$s" name="%2$s" rows="3" class="large-text"%3$s>%4$s</textarea>', esc_attr( $dom ), esc_attr( $name ), $limit ? ' maxlength="' . (int) $limit . '"' : '', esc_textarea( (string) $value ) );
+						printf( '<textarea id="%1$s" name="%2$s" rows="%5$d" class="large-text"%3$s>%4$s</textarea>', esc_attr( $dom ), esc_attr( $name ), $limit ? ' maxlength="' . (int) $limit . '"' : '', esc_textarea( (string) $value ), (int) ( $def['rows'] ?? 3 ) );
 						break;
 					case Schema::TYPE_LINES:
 					case Schema::TYPE_ORIGINS:
@@ -234,7 +234,7 @@ class SettingsPage {
 						$this->render_category( $dom, $name, (string) $value );
 						break;
 					default:
-						printf( '<input type="text" id="%1$s" name="%2$s" value="%3$s" class="regular-text"%4$s />', esc_attr( $dom ), esc_attr( $name ), esc_attr( (string) $value ), $limit ? ' maxlength="' . (int) $limit . '"' : '' );
+						printf( '<input type="%5$s" id="%1$s" name="%2$s" value="%3$s" class="regular-text"%4$s />', esc_attr( $dom ), esc_attr( $name ), esc_attr( (string) $value ), $limit ? ' maxlength="' . (int) $limit . '"' : '', empty( $def['date'] ) ? 'text' : 'date' );
 				}
 				if ( $limit && in_array( $def['type'], array( Schema::TYPE_TEXT, Schema::TYPE_TEXTAREA ), true ) ) {
 					/* translators: %d: character limit. */
