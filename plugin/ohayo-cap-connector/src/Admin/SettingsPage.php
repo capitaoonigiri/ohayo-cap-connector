@@ -18,6 +18,7 @@ use OhayoCap\Settings\Defaults;
 use OhayoCap\Settings\Repository;
 use OhayoCap\Settings\Schema;
 use OhayoCap\Settings\Service;
+use OhayoCap\Settings\Spotify;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -222,6 +223,10 @@ class SettingsPage {
 					case Schema::TYPE_URL:
 						printf( '<input type="url" id="%1$s" name="%2$s" value="%3$s" class="regular-text code" placeholder="https://" />', esc_attr( $dom ), esc_attr( $name ), esc_attr( (string) $value ) );
 						break;
+					case Schema::TYPE_SPOTIFY:
+						// Text, not url: the embed code and spotify: URIs must get through the browser's own check.
+						printf( '<input type="text" id="%1$s" name="%2$s" value="%3$s" class="large-text code" placeholder="https://open.spotify.com/playlist/…" spellcheck="false" autocomplete="off" />', esc_attr( $dom ), esc_attr( $name ), esc_attr( (string) $value ) );
+						break;
 					case Schema::TYPE_IMAGE:
 						$this->render_image( $dom, $name, (int) $value, (string) $def['default_image'] );
 						break;
@@ -241,10 +246,27 @@ class SettingsPage {
 				if ( $def['help'] ) {
 					echo '<p class="description">' . esc_html( (string) $def['help'] ) . '</p>';
 				}
+				if ( Schema::TYPE_SPOTIFY === $def['type'] ) {
+					$this->render_spotify_preview( (string) $this->repository->get( $id ) ); // The saved value, not a rejected draft.
+				}
 				?>
 			</td>
 		</tr>
 		<?php
+	}
+
+	/** The Spotify player for a valid saved value (DVB-746), so the editor sees the playlist they pasted is the right one. */
+	private function render_spotify_preview( string $saved ): void {
+		$embed = '' !== trim( $saved ) ? Spotify::embed_url( $saved ) : null;
+		if ( null === $embed ) {
+			return;
+		}
+		printf(
+			'<div class="ohayo-cap__spotify"><p class="ohayo-cap__spotify-label">%1$s</p><iframe src="%2$s" title="%3$s" width="100%%" height="152" loading="lazy" allow="encrypted-media"></iframe></div>',
+			esc_html__( 'Prévia do que está salvo:', 'ohayo-cap-connector' ),
+			esc_url( $embed ),
+			esc_attr__( 'Prévia do player do Spotify', 'ohayo-cap-connector' )
+		);
 	}
 
 	/**

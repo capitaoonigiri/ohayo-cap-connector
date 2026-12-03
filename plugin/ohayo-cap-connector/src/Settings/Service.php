@@ -120,6 +120,14 @@ class Service {
 				}
 				return array( $url );
 
+			case Schema::TYPE_SPOTIFY:
+				$value = trim( (string) $raw );
+				if ( '' === $value ) {
+					return $required ? sprintf( /* translators: %s: field label. */ __( '%s é obrigatório.', 'ohayo-cap-connector' ), $label ) : array( '' );
+				}
+				$url = Spotify::normalize( $value );
+				return null === $url ? Spotify::error( $label, $value ) : array( $url );
+
 			case Schema::TYPE_LINES:
 				$items = $this->lines( $this->as_text( $raw ) );
 				return $this->check_items( $items, $def, $label, true ) ?? array( $items );
@@ -237,7 +245,8 @@ class Service {
 
 			case Schema::TYPE_TRACKS:
 				$items = array();
-				foreach ( $this->lines( $this->as_text( $raw ) ) as $line ) {
+				// A pasted embed code becomes its link before the line is cleaned (cleaning strips tags).
+				foreach ( $this->lines( Spotify::inline_embeds( $this->as_text( $raw ) ) ) as $line ) {
 					$parts  = array_map( 'trim', explode( '|', $line, 4 ) );
 					$title  = sanitize_text_field( $parts[0] );
 					$artist = sanitize_text_field( $parts[1] ?? '' );
@@ -255,10 +264,13 @@ class Service {
 						return sprintf( __( 'Duração inválida em "%s". Use m:ss (de 0:01 a 60:00) ou deixe vazio.', 'ohayo-cap-connector' ), $line );
 					}
 					$link = trim( $parts[3] ?? '' );
-					$url  = '' === $link ? '' : $this->clean_url( $link );
-					if ( null === $url || ( '' !== $url && 'open.spotify.com' !== wp_parse_url( $url, PHP_URL_HOST ) ) ) {
-						/* translators: %s: the rejected line. */
-						return sprintf( __( 'O link da faixa em "%s" precisa ser do Spotify (open.spotify.com).', 'ohayo-cap-connector' ), $line );
+					$url  = '' === $link ? '' : Spotify::normalize( $link );
+					if ( null === $url ) {
+						return Spotify::is_short_link( $link )
+							/* translators: %s: the rejected line. */
+							? sprintf( __( 'O link da faixa em "%s" é um link curto (spotify.link), que não funciona aqui. Abra a faixa no Spotify e use "Compartilhar > Copiar link da música".', 'ohayo-cap-connector' ), $line )
+							/* translators: %s: the rejected line. */
+							: sprintf( __( 'O link da faixa em "%s" precisa ser do Spotify: https://open.spotify.com/track/…, spotify:track:… ou o código de "Incorporar".', 'ohayo-cap-connector' ), $line );
 					}
 					$items[] = array(
 						'title'       => $title,

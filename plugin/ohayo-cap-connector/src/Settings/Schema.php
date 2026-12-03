@@ -33,6 +33,8 @@ final class Schema {
 	public const TYPE_ORIGINS  = 'origins';
 	/** A list of photos: each one an attachment (or a bundled default), a caption and, for Modo protagonista, a drawing. */
 	public const TYPE_PHOTOS   = 'photos';
+	/** A Spotify link, `spotify:` URI or embed code, stored as `https://open.spotify.com/<kind>/<id>` (see Spotify). */
+	public const TYPE_SPOTIFY  = 'spotify';
 
 	/** The hand-drawn effects of Modo protagonista (the art is fixed in the landing). */
 	public const ELEMENTS = array( 'water', 'fire', 'wind' );
@@ -208,8 +210,8 @@ final class Schema {
 		for ( $n = 0; $n < 6; $n++ ) {
 			$tracks[] = array( 'title' => '[Nome da faixa]', 'artist' => '[Artista]', 'durationSec' => null, 'spotifyUrl' => '' );
 		}
-		$f['trilha_tracks'] = self::field( 'trilha', self::TYPE_TRACKS, __( 'Faixas', 'ohayo-cap-connector' ), array( 'default' => $tracks, 'required' => true, 'max' => 48, 'min_items' => 1, 'max_items' => 12, 'help' => __( 'Uma por linha: Título | Artista | m:ss | link da faixa no Spotify. A duração e o link são opcionais (com o link, os botões de anterior e próxima do player funcionam). De 1 a 12 faixas.', 'ohayo-cap-connector' ) ) );
-		$f['playlist_url']  = self::field( 'trilha', self::TYPE_URL, __( 'Playlist do Spotify', 'ohayo-cap-connector' ), array( 'default' => '', 'host' => 'open.spotify.com', 'help' => __( 'O link da playlist no player da seção e no player flutuante. Vazio: o player roda a demonstração, sem áudio.', 'ohayo-cap-connector' ) ) );
+		$f['trilha_tracks'] = self::field( 'trilha', self::TYPE_TRACKS, __( 'Faixas', 'ohayo-cap-connector' ), array( 'default' => $tracks, 'required' => true, 'max' => 48, 'min_items' => 1, 'max_items' => 12, 'help' => __( 'Uma por linha: Título | Artista | m:ss | link da faixa no Spotify. A duração e o link são opcionais (com o link, os botões de anterior e próxima do player funcionam). O link pode ser o de "Compartilhar", um endereço spotify:track:… ou o código de "Incorporar". De 1 a 12 faixas.', 'ohayo-cap-connector' ) ) );
+		$f['playlist_url']  = self::field( 'trilha', self::TYPE_SPOTIFY, __( 'Playlist do Spotify', 'ohayo-cap-connector' ), array( 'default' => '', 'help' => __( 'A playlist do player da seção e do player flutuante. Vale o link de "Compartilhar > Copiar link da playlist" (https://open.spotify.com/playlist/…), um endereço spotify:playlist:… ou o código de "Incorporar playlist" inteiro. Links curtos (spotify.link) não funcionam. Vazio: o player roda a demonstração, sem áudio.', 'ohayo-cap-connector' ) ) );
 
 		// 6 · A galera.
 		$f['galera_title'] = self::field( 'galera', self::TYPE_TEXT, __( 'Título', 'ohayo-cap-connector' ), array( 'default' => 'A GALERA', 'required' => true, 'max' => 24 ) );

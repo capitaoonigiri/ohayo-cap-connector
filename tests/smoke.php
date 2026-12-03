@@ -16,6 +16,7 @@ use OhayoCap\Settings\Defaults;
 use OhayoCap\Settings\Repository;
 use OhayoCap\Settings\Schema;
 use OhayoCap\Settings\Service;
+use OhayoCap\Settings\Spotify;
 use OhayoCap\Signups\Csv;
 use OhayoCap\Signups\Repository as SignupsRepository;
 use OhayoCap\Signups\Schema as SignupsSchema;
@@ -335,6 +336,54 @@ $check( 'tracks: a bad duration, a non-Spotify link, a missing artist and 13 tra
 $check( 'tracks: a duration over an hour or of zero is rejected', isset( $bad( array( 'trilha_tracks' => "A | B | 3601\nC | D" ) )['trilha_tracks'] ) && isset( $bad( array( 'trilha_tracks' => "A | B | 0\nC | D" ) )['trilha_tracks'] ) );
 $check( 'links: @loja and @instagram are accepted (any case), a made-up @token is not', array() === $bad( array( 'footer_links' => "Loja | @LOJA | loja\nInsta | @instagram" ) ) && isset( $bad( array( 'footer_links' => 'Algo | @foo' ) )['footer_links'] ) && isset( $bad( array( 'footer_links' => 'Algo | javascript:alert(1)' ) )['footer_links'] ) );
 $check( 'lists: the Marca irma text takes 1 to 3 paragraphs and the notice 1 to 4 items', isset( $bad( array( 'sister_paragraphs' => "a\nb\nc\nd" ) )['sister_paragraphs'] ) && isset( $bad( array( 'notice_items' => "1\n2\n3\n4\n5" ) )['notice_items'] ) && array() === $bad( array( 'sister_paragraphs' => "a\nb", 'notice_items' => '1' ) ) );
+
+// Spotify links (DVB-746): share links, spotify: URIs and the embed code are stored as https://open.spotify.com/<kind>/<id>.
+$pl     = '37i9dQZF1DXcBWIGoYBM5M';
+$canon  = "https://open.spotify.com/playlist/$pl";
+$embed  = '<iframe style="border-radius:12px" src="https://open.spotify.com/embed/playlist/' . $pl . '?utm_source=generator" width="100%" height="352" frameBorder="0" allowfullscreen="" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy"></iframe>';
+$accept = array(
+	'share link with ?si='   => "https://open.spotify.com/playlist/$pl?si=a1b2c3d4e5f6",
+	'locale prefix'          => "https://open.spotify.com/intl-pt/playlist/$pl",
+	'embed URL'              => "https://open.spotify.com/embed/playlist/$pl?utm_source=generator",
+	'spotify: URI'           => "spotify:playlist:$pl",
+	'embed code'             => $embed,
+	'embed code, single quotes and &amp;' => "<iframe src='https://open.spotify.com/embed/playlist/$pl?utm_source=generator&amp;theme=0' height='152'></iframe>",
+	'no scheme'              => "open.spotify.com/playlist/$pl",
+	'spaces around'          => "  $canon  ",
+	'canonical'              => $canon,
+);
+foreach ( $accept as $what => $input ) {
+	$r = $service->validate( array_merge( $base, array( 'playlist_url' => $input ) ) );
+	$check( "spotify: playlist $what is stored canonical", array() === $r['errors'] && $canon === $r['values']['playlist_url'] );
+}
+foreach ( array( 'album', 'track', 'artist', 'episode', 'show' ) as $kind ) {
+	$check( "spotify: $kind links are accepted", "https://open.spotify.com/$kind/Ab12" === Spotify::normalize( "https://open.spotify.com/intl-en/$kind/Ab12?si=x" ) && "https://open.spotify.com/$kind/Ab12" === Spotify::normalize( "spotify:$kind:Ab12" ) );
+}
+$check( 'spotify: empty stays allowed (the demo player)', array() === $bad( array( 'playlist_url' => '' ) ) && '' === $service->validate( array_merge( $base, array( 'playlist_url' => '' ) ) )['values']['playlist_url'] );
+$reject = array( 'https://example.com/playlist', 'https://open.spotify.com.evil.example/playlist/abc', 'https://open.spotify.com/playlist/', 'https://open.spotify.com/playlist/abc-def', 'https://open.spotify.com/user/abc', 'spotify:user:abc', 'spotify:playlist:', 'javascript:alert(1)', 'ftp://open.spotify.com/playlist/abc', '<iframe src="https://example.com/embed/playlist/abc"></iframe>', '<iframe title="sem src"></iframe>', 'playlist boa' );
+foreach ( $reject as $input ) {
+	$err = $bad( array( 'playlist_url' => $input ) )['playlist_url'] ?? '';
+	$check( "spotify: rejects $input", '' !== $err && str_contains( $err, 'Incorporar' ) );
+}
+$short = $bad( array( 'playlist_url' => 'https://spotify.link/AbCdEf123' ) )['playlist_url'] ?? '';
+$check( 'spotify: a spotify.link short link is rejected with the "Compartilhar > Copiar link da playlist" hint', str_contains( $short, 'spotify.link' ) && str_contains( $short, 'Compartilhar > Copiar link da playlist' ) && str_contains( $short, 'Incorporar playlist' ) );
+$check( 'spotify: the embed URL of any accepted value', "https://open.spotify.com/embed/playlist/$pl" === Spotify::embed_url( $embed ) && null === Spotify::embed_url( 'https://example.com' ) );
+$tl = $service->validate( array_merge( $base, array( 'trilha_tracks' => "A | B | 3:00 | spotify:track:Tr4ck1\nC | D | | https://open.spotify.com/intl-pt/track/Tr4ck2?si=zz\nE | F | 1:00 | <iframe src=\"https://open.spotify.com/embed/track/Tr4ck3?utm_source=generator\" height=\"152\"></iframe>\nG | H" ) ) );
+$check( 'spotify: track links (URI, locale + ?si=, embed code) are stored canonical, no link stays empty', array() === $tl['errors'] && array( 'https://open.spotify.com/track/Tr4ck1', 'https://open.spotify.com/track/Tr4ck2', 'https://open.spotify.com/track/Tr4ck3', '' ) === array_column( $tl['values']['trilha_tracks'], 'spotifyUrl' ) );
+$tshort = $bad( array( 'trilha_tracks' => "A | B | 1:00 | https://spotify.link/xyz\nC | D" ) )['trilha_tracks'] ?? '';
+$check( 'spotify: a short link or a non-Spotify link on a track is rejected', str_contains( $tshort, 'spotify.link' ) && isset( $bad( array( 'trilha_tracks' => "A | B | 1:00 | spotify:user:x\nC | D" ) )['trilha_tracks'] ) );
+$check( 'spotify: the stored canonical value is what the landing\'s toSpotifyUri accepts (open.spotify.com/<kind>/<id>, no query)', 1 === preg_match( '#^https://open\.spotify\.com/(playlist|album|track|artist|episode|show)/[A-Za-z0-9]+$#', (string) Spotify::normalize( $embed ) ) );
+update_option( Repository::OPTION, array( 'category' => 'ohayo-vazia-teste' ), false );
+$check( 'spotify: the embed code saved through the settings service reaches the payload canonical', array() === $service->save( array_merge( $base, array( 'category' => 'ohayo', 'playlist_url' => $embed ) ) ) && $canon === $landing->build()['settings']['playlistUrl'] );
+$page = new \OhayoCap\Admin\SettingsPage( $service, $repo );
+$prev = new ReflectionMethod( $page, 'render_spotify_preview' );
+ob_start();
+$prev->invoke( $page, $canon );
+$html = (string) ob_get_clean();
+ob_start();
+$prev->invoke( $page, 'https://example.com/x"><script>' );
+$none = (string) ob_get_clean();
+$check( 'spotify: the admin shows the embed player (152px, lazy, encrypted-media) for a saved playlist, nothing for an invalid value', str_contains( $html, 'src="https://open.spotify.com/embed/playlist/' . $pl . '"' ) && str_contains( $html, 'height="152"' ) && str_contains( $html, 'loading="lazy"' ) && str_contains( $html, 'allow="encrypted-media"' ) && str_contains( $html, 'title="' ) && '' === $none );
 
 // Photo lists (DVB-726): any count within the limits, in the order posted, each photo with a caption.
 $slot  = static fn ( string $key, string $caption, string $element = '' ): array => array( 'image' => '0', 'slot' => $key, 'caption' => $caption, 'element' => $element );
