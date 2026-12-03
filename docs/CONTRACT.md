@@ -235,9 +235,61 @@ type, **Exportar CSV** (follows the filter; UTF-8 BOM; nonce + capability; a cel
 leading `'`, so a phone exports as text) and **Remover** with a confirmation (nonce per row) so a contact can be erased on
 request (LGPD). The screen shows the privacy note.
 
+## Analytics events and frontend logs (DVB-739, additive)
+
+Site analytics, accesses, errors and monitoring are stored here only (no third-party service). The landing's Next.js
+server batches what the browser collects and forwards it with the same secret and check as sign-ups; a browser never calls
+these endpoints. Every answer carries `Cache-Control: no-store`.
+
+**Writes** (`content-type: application/json`, header `x-ohayo-secret`). The body is `{"events": [...]}` / `{"logs": [...]}`
+(or `{"items": [...]}`, a JSON list, or one object): 1 to 50 items, at most 64 KB.
+
+`POST /wp-json/ohayo/v1/events`, one item per event:
+
+```json
+{ "type": "store_click", "target": "header:loja", "channel": "drop", "path": "/", "ts": 1764730000000, "session_id": "a1b2c3d4", "meta": { "pos": 2 } }
+```
+
+- `type`: `page_view`, `channel_view`, `click`, `cta_click`, `store_click`, `player`, `poll`, `signup`, `dead_click`,
+  `rage_click` (filter `ohayo_cap_event_types`). Required.
+- `target` (120), `channel` (slug, 40), `path` (starts with `/`; query and fragment cut), `ts` (Unix s/ms or ISO; older
+  than a day or in the future → arrival time), `session_id` (8–64 `[A-Za-z0-9_-]`, stored only as an HMAC), `meta` (flat
+  object, up to 12 scalar values, 1 KB; keys such as `email`, `phone`, `nome`, `cpf`, `ip`, `token` are dropped).
+
+`POST /wp-json/ohayo/v1/logs`, one item per entry, `kind` `error` (default), `access` or `metric`:
+
+| `kind` | Fields | Notes |
+|---|---|---|
+| `error` | `level` (`fatal`/`error`/`warning`/`info`, `warn` accepted), `message` (required, 500), `stack` (4000), `url`, `ua`, `path`, `ts`, `session_id` | same level + message + top frame + page on the same day is one row with `count` |
+| `access` | `path` (required), `referrer` (stored as its domain), `utm_source`/`utm_medium`/`utm_campaign`, `device` (`mobile`/`tablet`/`desktop`/`bot`/`other`), `browser`, `os`, `country` (ISO 2), `status`, `duration_ms`, `bot` | |
+| `metric` | `name` (required, `[A-Za-z0-9_.:/-]{1,60}`, e.g. `LCP`, `api:signup`, `wp:reachability`, `uptime`), `value` (required number), `rating` (`good`/`needs-improvement`/`poor`/`ok`/`fail`), `status`, `duration_ms`, `url`, `path` | |
+
+Free text is stripped of tags and control characters; e-mails and numbers of 10+ digits become `[redacted]`. No IP is read
+or stored.
+
+| Answer | When |
+|---|---|
+| `201 {"accepted":n,"rejected":m,"errors":{"<index>":{"<field>":"<reason>"}}}` | at least one item stored |
+| `400` | not a batch of 1–50 items, or no item valid (`data.items` has the reasons) |
+| `401` / `503` | wrong secret / no secret configured |
+| `413` | body over 64 KB |
+| `429` | over 600 requests per minute on that endpoint (all callers together; filter `ohayo_cap_analytics_rate_limit`) |
+
+**Reads** for the plugin's dashboard and Logs screen: logged-in users with `manage_woocommerce`, REST nonce. `from`/`to` are
+local days `Y-m-d` (default: the last 30 days), answers are `{"from","to","data"}`.
+
+- `GET /ohayo/v1/stats/events?report=summary|per_day|targets|channels|funnel|recent` (`type`, `steps=page_view,signup`, `limit`, `offset`).
+- `GET /ohayo/v1/stats/logs?report=summary|per_day|top|errors|metrics|recent&kind=error|access|metric` (`by=<column>` for `top`, `limit`, `offset`).
+
+**Tables** `{prefix}ohayo_events` and `{prefix}ohayo_logs` (one table for the three kinds, indexed on kind/date), created with
+`dbDelta` on activation and when `ohayo_cap_analytics_db_version` is older, dropped by `uninstall.php`.
+
+**Retention:** a daily WP-Cron job (`ohayo_cap_analytics_prune`) deletes rows older than the days set in Loja e ajustes:
+events 180, errors 90, accesses 30 (the largest, kept the shortest), metrics 60.
+
 ## Checks
 
-- `make test`: smoke tests (settings, payload, REST, revalidate ping, sign-ups, CSV, uninstall) inside the container.
+- `make test`: smoke tests (settings, payload, REST, revalidate ping, sign-ups, CSV, poll, analytics events and logs, retention, uninstall) inside the container.
 - `make test-api`: HTTP checks against the running site (CORS, cache headers, 304, read-only landing, sign-up and poll endpoints refuse without the secret; set `SIGNUP_SECRET` to also exercise accepted sign-ups).
 - The live payload of a fresh install passes the frontend's own `buildLanding()` with `source: cms` and no issue, and every
   text, tone, count, image file, alt and size equals the frontend's static fallback (the site today).
