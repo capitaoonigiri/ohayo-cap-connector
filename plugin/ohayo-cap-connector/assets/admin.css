@@ -270,3 +270,8 @@
 .oc-list{padding-left:20px!important;font:400 15px/22px var(--oc-sans)}
 /* The plugin icon is the face in white on black; the landing draws it black on white. */
 .oc-face img,.oc-poster__face img{filter:invert(1)}
+
+/* Spotify preview under the playlist field (DVB-746). */
+.ohayo-cap__spotify { margin-top: 10px; max-width: 480px; }
+.ohayo-cap__spotify-label { margin: 0 0 6px; color: #646970; }
+.ohayo-cap__spotify iframe { display: block; border: 0; border-radius: 12px; }

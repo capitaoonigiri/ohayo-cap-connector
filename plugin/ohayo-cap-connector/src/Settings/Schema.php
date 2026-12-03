@@ -33,6 +33,8 @@ final class Schema {
 	public const TYPE_ORIGINS  = 'origins';
 	/** A list of photos: each one an attachment (or a bundled default), a caption and, for Modo protagonista, a drawing. */
 	public const TYPE_PHOTOS   = 'photos';
+	/** A Spotify link, `spotify:` URI or embed code, stored as `https://open.spotify.com/<kind>/<id>` (see Spotify). */
+	public const TYPE_SPOTIFY  = 'spotify';
 
 	/** The hand-drawn effects of Modo protagonista (the art is fixed in the landing). */
 	public const ELEMENTS = array( 'water', 'fire', 'wind' );
@@ -59,6 +61,7 @@ final class Schema {
 			'aviso'       => __( '11 · Aviso da loja', 'ohayo-cap-connector' ),
 			'busca'       => __( '12 · Busca e compartilhamento', 'ohayo-cap-connector' ),
 			'loja'        => __( '13 · Loja e ajustes', 'ohayo-cap-connector' ),
+			'privacidade' => __( '14 · Privacidade', 'ohayo-cap-connector' ),
 		);
 	}
 
@@ -78,6 +81,7 @@ final class Schema {
 			'aviso'        => __( 'A janela que abre antes da primeira ida à loja, quando alguém clica num link de compra.', 'ohayo-cap-connector' ),
 			'busca'        => __( 'O que aparece no Google e quando alguém compartilha o link. Não aparece na página em si.', 'ohayo-cap-connector' ),
 			'loja'         => __( 'Ajustes técnicos: a loja, o player flutuante e quais sites podem ler esta API.', 'ohayo-cap-connector' ),
+			'privacidade'  => __( 'O texto da página /privacidade do site (política de privacidade, LGPD). Não aparece na landing em si. Qualquer mudança aqui precisa de revisão jurídica antes de salvar.', 'ohayo-cap-connector' ),
 		);
 		return $intro[ $group ] ?? '';
 	}
@@ -208,8 +212,8 @@ final class Schema {
 		for ( $n = 0; $n < 6; $n++ ) {
 			$tracks[] = array( 'title' => '[Nome da faixa]', 'artist' => '[Artista]', 'durationSec' => null, 'spotifyUrl' => '' );
 		}
-		$f['trilha_tracks'] = self::field( 'trilha', self::TYPE_TRACKS, __( 'Faixas', 'ohayo-cap-connector' ), array( 'default' => $tracks, 'required' => true, 'max' => 48, 'min_items' => 1, 'max_items' => 12, 'help' => __( 'Uma por linha: Título | Artista | m:ss | link da faixa no Spotify. A duração e o link são opcionais (com o link, os botões de anterior e próxima do player funcionam). De 1 a 12 faixas.', 'ohayo-cap-connector' ) ) );
-		$f['playlist_url']  = self::field( 'trilha', self::TYPE_URL, __( 'Playlist do Spotify', 'ohayo-cap-connector' ), array( 'default' => '', 'host' => 'open.spotify.com', 'help' => __( 'O link da playlist no player da seção e no player flutuante. Vazio: o player roda a demonstração, sem áudio.', 'ohayo-cap-connector' ) ) );
+		$f['trilha_tracks'] = self::field( 'trilha', self::TYPE_TRACKS, __( 'Faixas', 'ohayo-cap-connector' ), array( 'default' => $tracks, 'required' => true, 'max' => 48, 'min_items' => 1, 'max_items' => 12, 'help' => __( 'Uma por linha: Título | Artista | m:ss | link da faixa no Spotify. A duração e o link são opcionais (com o link, os botões de anterior e próxima do player funcionam). O link pode ser o de "Compartilhar", um endereço spotify:track:… ou o código de "Incorporar". De 1 a 12 faixas.', 'ohayo-cap-connector' ) ) );
+		$f['playlist_url']  = self::field( 'trilha', self::TYPE_SPOTIFY, __( 'Playlist do Spotify', 'ohayo-cap-connector' ), array( 'default' => '', 'help' => __( 'A playlist do player da seção e do player flutuante. Vale o link de "Compartilhar > Copiar link da playlist" (https://open.spotify.com/playlist/…), um endereço spotify:playlist:… ou o código de "Incorporar playlist" inteiro. Links curtos (spotify.link) não funcionam. Vazio: o player roda a demonstração, sem áudio.', 'ohayo-cap-connector' ) ) );
 
 		// 6 · A galera.
 		$f['galera_title'] = self::field( 'galera', self::TYPE_TEXT, __( 'Título', 'ohayo-cap-connector' ), array( 'default' => 'A GALERA', 'required' => true, 'max' => 24 ) );
@@ -334,6 +338,11 @@ final class Schema {
 		$f['retention_errors_days']  = self::field( 'loja', self::TYPE_NUMBER, __( 'Guardar erros do site por quantos dias', 'ohayo-cap-connector' ), array( 'default' => 90, 'required' => true, 'min' => 1, 'max' => 730 ) );
 		$f['retention_access_days']  = self::field( 'loja', self::TYPE_NUMBER, __( 'Guardar acessos por quantos dias', 'ohayo-cap-connector' ), array( 'default' => 30, 'required' => true, 'min' => 1, 'max' => 730, 'help' => __( 'Os acessos são o registro mais volumoso, por isso ficam menos tempo.', 'ohayo-cap-connector' ) ) );
 		$f['retention_metrics_days'] = self::field( 'loja', self::TYPE_NUMBER, __( 'Guardar dados de monitoramento por quantos dias', 'ohayo-cap-connector' ), array( 'default' => 60, 'required' => true, 'min' => 1, 'max' => 730 ) );
+
+		// 14 · Privacidade: the text of the site's /privacidade page (DVB-745). Not part of the landing page itself.
+		$f['privacy_title']   = self::field( 'privacidade', self::TYPE_TEXT, __( 'Título da página', 'ohayo-cap-connector' ), array( 'default' => 'Política de privacidade', 'required' => true, 'max' => 80 ) );
+		$f['privacy_updated'] = self::field( 'privacidade', self::TYPE_TEXT, __( 'Atualizada em', 'ohayo-cap-connector' ), array( 'default' => '2026-12-03', 'required' => true, 'max' => 10, 'date' => 'Y-m-d', 'help' => __( 'A data da última revisão do texto. Mude quando o texto mudar.', 'ohayo-cap-connector' ) ) );
+		$f['privacy_body']    = self::field( 'privacidade', self::TYPE_TEXTAREA, __( 'Texto', 'ohayo-cap-connector' ), array( 'default' => PrivacyDefault::body(), 'required' => true, 'max' => 20000, 'rows' => 24, 'empty_is_default' => true, 'help' => __( 'Formatação: "## " no começo da linha faz um título, "- " faz um item de lista, **negrito** deixa em negrito e uma linha em branco separa os parágrafos. Vazio: volta o texto padrão.', 'ohayo-cap-connector' ) ) );
 
 		return $f;
 	}

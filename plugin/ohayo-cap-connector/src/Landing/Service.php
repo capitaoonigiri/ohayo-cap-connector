@@ -102,6 +102,22 @@ class Service {
 			'header'       => $this->header( $s, $store ),
 			'footer'       => $this->footer( $s, $store ),
 			'storeNotice'  => $this->store_notice( $s ),
+			'privacy'      => $this->privacy( $s ),
+		);
+	}
+
+	/**
+	 * The text of the site's /privacidade page (DVB-745): plain text with light formatting ("## " heading, "- " item,
+	 * **bold**, blank line between paragraphs). An empty title, date or body serves its default (Repository).
+	 *
+	 * @param array<string, mixed> $s
+	 * @return array{title: string, updatedAt: string, body: string}
+	 */
+	private function privacy( array $s ): array {
+		return array(
+			'title'     => (string) $s['privacy_title'],
+			'updatedAt' => (string) $s['privacy_updated'],
+			'body'      => (string) $s['privacy_body'],
 		);
 	}
 
