@@ -37,9 +37,10 @@ bumps the counter, so the next request rebuilds it. `updatedAt` is stamped on ev
 
 ## Payload
 
-Seventeen keys: `version`, `updatedAt`, `settings`, `meta`, `ticker`, `splash`, `hero`, `drop`, `protagonista`, `trilha`,
-`galera`, `event`, `signup`, `sisterBrand`, `header`, `footer`, `storeNotice`. `header` was added in DVB-725 (additive: a
-landing that does not know it ignores it, and a landing that knows it keeps its static header when it is missing). The shape of each is the frontend's
+Eighteen keys: `version`, `updatedAt`, `settings`, `meta`, `ticker`, `splash`, `hero`, `drop`, `protagonista`, `trilha`,
+`galera`, `event`, `signup`, `sisterBrand`, `header`, `footer`, `storeNotice`, `privacy`. `header` was added in DVB-725 and
+`privacy` in DVB-745 (additive, so `version` stays `ohayo/v1`: a landing that does not know a key ignores it, and a landing
+that knows it keeps its static copy when it is missing). The shape of each is the frontend's
 `docs/cms/SPEC.md` §4. With a fresh install the landing reports `x-ohayo-content-source: cms` and no issue.
 
 ```json
@@ -64,9 +65,34 @@ landing that does not know it ignores it, and a landing that knows it keeps its 
   "sisterBrand": { "eyebrow": "…", "logo": { "…": "…" }, "title": "…", "paragraphs": ["…"], "note": "…", "cta": { "label": "…", "href": "…", "store": true }, "images": [] },
   "header": { "nav": [ { "label": "Drop", "href": "#drop", "store": false } ], "storeLabel": "Loja Cap Oniguiri" },
   "footer": { "sign": "…", "links": [ { "label": "…", "href": "…", "store": false } ], "tagline": "…" },
-  "storeNotice": { "kicker": "…", "title": "…", "items": ["…"], "confirm": "…", "cancel": "…", "closeLabel": "…" }
+  "storeNotice": { "kicker": "…", "title": "…", "items": ["…"], "confirm": "…", "cancel": "…", "closeLabel": "…" },
+  "privacy": { "title": "Política de privacidade", "updatedAt": "2026-12-03", "body": "A Ohayo é uma marca…\n\n## Quem cuida dos seus dados\n\n…" }
 }
 ```
+
+### `settings.playlistUrl` and `trilha.tracks[].spotifyUrl` (DVB-746)
+
+Either `""` (no link: the player runs its demo) or the canonical `https://open.spotify.com/<kind>/<id>`, with `kind` one of
+`playlist`, `album`, `track`, `artist`, `episode`, `show`, `id` `[A-Za-z0-9]+` and no query string. The editor may paste a
+share link (`?si=…`, a `/intl-pt/` locale prefix, `/embed/`), a `spotify:<kind>:<id>` URI or the whole "Incorporar" embed
+code (the iframe's `src` is used); the plugin stores the canonical form (`Settings\Spotify`), which the landing's
+`toSpotifyUri` (`ohayo_frontend` `src/lib/spotify.ts`) accepts. Short links (`spotify.link/…`) hide the id and are refused
+with a hint to use "Compartilhar > Copiar link da playlist" or "Incorporar playlist". Under the playlist field the admin
+shows the Spotify embed player of the saved value.
+
+### `privacy` (DVB-745)
+
+The text of the site's `/privacidade` page, edited in tab **14 · Privacidade** (it needs legal review before it changes).
+
+| Key | Type | Field | Default |
+|---|---|---|---|
+| `title` | string, ≤ 80 | `privacy_title` | `Política de privacidade` |
+| `updatedAt` | string `YYYY-MM-DD` (a real date) | `privacy_updated` | `2026-12-03` |
+| `body` | string, ≤ 20000 | `privacy_body` | `Settings\PrivacyDefault::body()` (the reviewed text, byte for byte) |
+
+`body` is plain text with light formatting the landing renders: a line starting with `## ` is a heading, `- ` a list item,
+`**bold**`, and a blank line separates paragraphs (`\n` line breaks, no HTML: tags are stripped on save). All three are
+required: a field saved empty serves its default, so clearing the body brings the default text back.
 
 All text is plain: no HTML, line breaks are `\n`. Copy is pt-BR. Limits are in `src/Settings/Schema.php` and follow SPEC §4.
 
@@ -105,7 +131,8 @@ again (the landing needs a value there, and an older version saved some lists em
 | `sisterBrand` | 9 · Marca irmã | texts, Cap logo, 2 optional photos |
 | `header`, `footer` | 10 · Cabeçalho e rodapé | header links (1–6) and store button label; footer sign-off, links (1–10), tagline, Instagram |
 | `storeNotice` | 11 · Aviso da loja | the 6 texts |
-| `settings` | 13 · Loja e ajustes | store URL, floating player, allowed origins |
+| `settings` | 13 · Loja e ajustes | store URL, floating player, allowed origins (the playlist is in 5 · Trilha) |
+| `privacy` | 14 · Privacidade | title, last review date, the text of `/privacidade` |
 
 ### Lists: links and photos
 
@@ -298,7 +325,7 @@ events 180, errors 90, accesses 30 (the largest, kept the shortest), metrics 60.
 
 ## Checks
 
-- `make test`: smoke tests (settings, payload, REST, revalidate ping, sign-ups, CSV, poll, analytics events and logs, the Logs screen, retention, uninstall) inside the container.
+- `make test`: smoke tests (settings, Spotify links, the privacy text, payload, REST, revalidate ping, sign-ups, CSV, poll, analytics events and logs, the Logs screen, retention, uninstall) inside the container.
 - `make test-api`: HTTP checks against the running site (CORS, cache headers, 304, read-only landing, sign-up and poll endpoints refuse without the secret; set `SIGNUP_SECRET` to also exercise accepted sign-ups).
 - The live payload of a fresh install passes the frontend's own `buildLanding()` with `source: cms` and no issue, and every
   text, tone, count, image file, alt and size equals the frontend's static fallback (the site today).

@@ -46,7 +46,7 @@ the zip in the CAP site (Plugins > Add New > Upload > Replace current with uploa
 
 ## Plugin (P0)
 
-Admin menu **Ohayo** (capability `manage_woocommerce`): thirteen tabs in the order the landing shows things (Splash, Faixa e topo, Drop, Modo protagonista, Trilha, A galera, O rolê, Cadastro, Marca irmã, Cabeçalho e rodapé, Aviso da loja, Busca e compartilhamento, Loja e ajustes), a page map above them and a live sketch of the section next to each form, one form saved through
+Admin menu **Ohayo** (capability `manage_woocommerce`): fourteen tabs in the order the landing shows things (Splash, Faixa e topo, Drop, Modo protagonista, Trilha, A galera, O rolê, Cadastro, Marca irmã, Cabeçalho e rodapé, Aviso da loja, Busca e compartilhamento, Loja e ajustes) plus Privacidade (the text of the site's `/privacidade` page), a page map above them and a live sketch of the section next to each form, one form saved through
 `admin-post.php` (nonce + capability, every field validated, nothing is saved when any field is invalid).
 Settings live in the option `ohayo_cap_settings`; the field list, limits and defaults are in
 `src/Settings/Schema.php` (they follow `ohayo_frontend` `docs/cms/SPEC.md` §4).
@@ -55,9 +55,9 @@ Settings live in the option `ohayo_cap_settings`; the field list, limits and def
 | --- | --- |
 | bootstrap | `Plugin` |
 | core | `Core\Logger` (WooCommerce logs, source `ohayo-cap-connector`), `Core\Cache` (transients under a version counter, flushed when the option changes) |
-| settings | `Settings\Schema` (fields, limits and the texts that are the default), `Settings\Defaults` (bundled images, example product cards), `Settings\Repository`, `Settings\Service` |
+| settings | `Settings\Schema` (fields, limits and the texts that are the default), `Settings\Defaults` (bundled images, example product cards), `Settings\PrivacyDefault` (default privacy text), `Settings\Spotify` (Spotify link / URI / embed code to the canonical link), `Settings\Repository`, `Settings\Service` |
 | admin | `Admin\SettingsPage`, `Admin\SignupsPage` (Cadastros), `Admin\PollPage` (Enquete), `Admin\LogsPage` (Logs: errors and logs from the landing, filters, CSV, clear), `Admin\Branding` (menu icon and the logo in the plugin's row on the Plugins page; artwork in `assets/`) |
-| api | `Api\Router` (`GET /ohayo/v1/landing`, ETag, CORS for the allowed origins), `Landing\Service` (assembles the 16 sections), `Landing\Images`, `Landing\Products` (Drop cards), `Landing\Revalidate` (optional ping to the landing) |
+| api | `Api\Router` (`GET /ohayo/v1/landing`, ETag, CORS for the allowed origins), `Landing\Service` (assembles the sections and the privacy text), `Landing\Images`, `Landing\Products` (Drop cards), `Landing\Revalidate` (optional ping to the landing) |
 
 `make setup` seeds `OHAYO_ALLOWED_ORIGINS` (the local landing, `http://localhost:3000` and `:3007`) into the allowed
 origins. `make test` runs the smoke tests in `tests/smoke.php`; `make test-api` runs the HTTP checks in `tests/api.sh` (CORS, cache
