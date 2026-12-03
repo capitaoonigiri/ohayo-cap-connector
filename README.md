@@ -56,7 +56,7 @@ Settings live in the option `ohayo_cap_settings`; the field list, limits and def
 | bootstrap | `Plugin` |
 | core | `Core\Logger` (WooCommerce logs, source `ohayo-cap-connector`), `Core\Cache` (transients under a version counter, flushed when the option changes) |
 | settings | `Settings\Schema` (fields, limits and the texts that are the default), `Settings\Defaults` (bundled images, example product cards), `Settings\Repository`, `Settings\Service` |
-| admin | `Admin\SettingsPage`, `Admin\Branding` (menu icon and the logo in the plugin's row on the Plugins page; artwork in `assets/`) |
+| admin | `Admin\SettingsPage`, `Admin\SignupsPage` (Cadastros), `Admin\PollPage` (Enquete), `Admin\LogsPage` (Logs: errors and logs from the landing, filters, CSV, clear), `Admin\Branding` (menu icon and the logo in the plugin's row on the Plugins page; artwork in `assets/`) |
 | api | `Api\Router` (`GET /ohayo/v1/landing`, ETag, CORS for the allowed origins), `Landing\Service` (assembles the 16 sections), `Landing\Images`, `Landing\Products` (Drop cards), `Landing\Revalidate` (optional ping to the landing) |
 
 `make setup` seeds `OHAYO_ALLOWED_ORIGINS` (the local landing, `http://localhost:3000` and `:3007`) into the allowed
