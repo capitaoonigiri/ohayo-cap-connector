@@ -81,7 +81,8 @@
 	} );
 
 
-	// List editors (DVB-725, DVB-726): link lists ([data-links]) and photo lists ([data-photos]). Each row posts as
+	// List editors (DVB-725, DVB-726, DVB-736): link lists ([data-links]), chip lists ([data-chips]) and photo lists
+	// ([data-photos]). Each row posts as
 	// ohayo[id][n][key]; after every add, delete, move or restore the rows are renumbered so the order posted is the order
 	// shown. "Restaurar padrão" rebuilds the list from the plugin's defaults (nothing is saved until "Salvar").
 	var attachmentSrc = function ( attachment ) {
@@ -89,7 +90,8 @@
 	};
 
 	function setupList( box ) {
-		var id = box.dataset.links || box.dataset.photos;
+		var id = box.dataset.links || box.dataset.chips || box.dataset.photos;
+		var isChips = !! box.dataset.chips;
 		var isPhotos = !! box.dataset.photos;
 		var rowsBox = box.querySelector( '[data-rows]' );
 		var template = box.querySelector( 'template[data-row-template]' );
@@ -321,7 +323,7 @@
 			} );
 		} else {
 			addBtn.addEventListener( 'click', function () {
-				var row = addRow( { label: '', href: '', store: false } );
+				var row = addRow( isChips ? { label: '', tone: 'default' } : { label: '', href: '', store: false } );
 				renumber();
 				if ( row ) {
 					field( row, 'label' ).focus();
@@ -347,7 +349,7 @@
 
 	// What a list holds right now, for the sketch.
 	function listRows( id ) {
-		var box = document.querySelector( '[data-links="' + id + '"], [data-photos="' + id + '"]' );
+		var box = document.querySelector( '[data-links="' + id + '"], [data-chips="' + id + '"], [data-photos="' + id + '"]' );
 		if ( ! box ) {
 			return [];
 		}
@@ -357,7 +359,7 @@
 				return input ? input.value.trim() : '';
 			};
 			var img = row.querySelector( 'img' );
-			return { label: get( 'label' ), href: get( 'href' ), caption: get( 'caption' ), src: img && ! img.hidden ? img.src : '' };
+			return { label: get( 'label' ), href: get( 'href' ), tone: get( 'tone' ), caption: get( 'caption' ), src: img && ! img.hidden ? img.src : '' };
 		} );
 	}
 
@@ -395,13 +397,14 @@
 		} );
 		document.querySelectorAll( '[data-bind-chips]' ).forEach( function ( box ) {
 			box.textContent = '';
-			lines( box.dataset.bindChips ).forEach( function ( line ) {
-				var parts = line.split( '|' );
-				var tone = ( parts[ 1 ] || 'default' ).trim().toLowerCase();
+			listRows( box.dataset.bindChips ).forEach( function ( item ) {
+				if ( ! item.label ) {
+					return;
+				}
 				var chip = document.createElement( 'span' );
 				chip.className = 'oc-chip';
-				chip.dataset.tone = TONES.indexOf( tone ) === -1 ? 'default' : tone;
-				chip.textContent = parts[ 0 ].trim();
+				chip.dataset.tone = TONES.indexOf( item.tone ) === -1 ? 'default' : item.tone;
+				chip.textContent = item.label;
 				box.appendChild( chip );
 			} );
 		} );
@@ -540,14 +543,14 @@
 	}
 
 	// Set up after everything the sketch needs is defined (a list renumbers, then refreshes the sketch).
-	document.querySelectorAll( '[data-links], [data-photos]' ).forEach( setupList );
+	document.querySelectorAll( '[data-links], [data-chips], [data-photos]' ).forEach( setupList );
 
 	if ( form ) {
 		form.addEventListener( 'input', refresh );
 		form.addEventListener( 'focusin', function ( event ) {
-			var list = event.target.closest( '[data-links], [data-photos]' );
+			var list = event.target.closest( '[data-links], [data-chips], [data-photos]' );
 			if ( list ) {
-				mark( list.dataset.links || list.dataset.photos );
+				mark( list.dataset.links || list.dataset.chips || list.dataset.photos );
 				return;
 			}
 			mark( event.target.id ? event.target.id.replace( /^ohayo-/, '' ) : '' );

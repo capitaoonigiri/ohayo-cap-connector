@@ -186,6 +186,27 @@ foreach ( array(
 	$bad['splash_tags'] = $chips;
 	$check( "splash: rejects chips ($name)", isset( $service->validate( $bad )['errors']['splash_tags'] ) );
 }
+// DVB-736: the admin posts chips as rows (one per "Adicionar chip"); blank rows are dropped, the stored shape stays.
+$rows                = $valid;
+$rows['splash_tags'] = array(
+	array( 'label' => 'Drop 05', 'tone' => 'drop' ),
+	array( 'label' => '', 'tone' => 'new' ),
+	array( 'label' => ' Novo ', 'tone' => 'NEW' ),
+	array( 'label' => 'Sem tom' ),
+);
+$rows_result = $service->validate( $rows );
+$check( 'splash: chips post as rows (blank rows dropped, tone case-insensitive, missing tone = default)', ! isset( $rows_result['errors']['splash_tags'] ) && array( array( 'label' => 'Drop 05', 'tone' => 'drop' ), array( 'label' => 'Novo', 'tone' => 'new' ), array( 'label' => 'Sem tom', 'tone' => 'default' ) ) === $rows_result['values']['splash_tags'] );
+foreach ( array(
+	'row with unknown tone' => array( array( 'label' => 'Novo', 'tone' => 'neon' ), array( 'label' => 'Outro', 'tone' => 'drop' ) ),
+	'one row'               => array( array( 'label' => 'Só um', 'tone' => 'drop' ) ),
+	'all rows blank'        => array( array( 'label' => '', 'tone' => 'drop' ), array( 'label' => '  ', 'tone' => 'drop' ) ),
+	'nine rows'             => array_map( static fn ( int $n ): array => array( 'label' => "Chip $n", 'tone' => 'drop' ), range( 1, 9 ) ),
+	'row label too long'    => array( array( 'label' => str_repeat( 'x', 25 ), 'tone' => 'drop' ), array( 'label' => 'Outro', 'tone' => 'drop' ) ),
+) as $name => $chips ) {
+	$bad                = $valid;
+	$bad['splash_tags'] = $chips;
+	$check( "splash: rejects chip rows ($name)", isset( $service->validate( $bad )['errors']['splash_tags'] ) );
+}
 foreach ( array( '0', '49', '151', '1.5', 'abc', '' ) as $size ) {
 	$bad                       = $valid;
 	$bad['splash_title_size']  = $size;

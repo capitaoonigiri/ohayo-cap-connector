@@ -73,7 +73,7 @@
 .oc-rep__head,.oc-rep__row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto auto;gap:6px 8px;align-items:center}
 .oc-rep__head{margin-bottom:4px;color:#646970;font-size:12px;font-weight:600}
 .oc-rep__rows{display:flex;flex-direction:column;gap:6px}
-.oc-rep__rows:empty::before{content:"Nenhum link. Clique em Adicionar link ou em Restaurar padrão.";padding:12px;border:2px dashed #c3c4c7;border-radius:4px;color:#646970;text-align:center}
+.oc-rep__rows:empty::before{content:attr(data-empty);padding:12px;border:2px dashed #c3c4c7;border-radius:4px;color:#646970;text-align:center}
 .oc-rep__row{padding:6px;background:#fff;border:1px solid #dcdcde;border-radius:4px}
 .oc-rep__row input[type=text]{width:100%;min-width:0;margin:0}
 .oc-rep__store{white-space:nowrap;font-size:12px}
@@ -85,6 +85,8 @@
 .oc-slot__actions .oc-rep__del{margin-left:2px}
 .oc-rep__bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:8px 0 0!important}
 .oc-rep__add:disabled{opacity:.5}
+.oc-rep--chips{max-width:560px}.oc-rep--chips .oc-rep__head,.oc-rep--chips .oc-rep__row{grid-template-columns:minmax(0,1fr) 170px auto}
+.oc-rep--chips select{width:100%;max-width:none;margin:0}
 @media (max-width:782px){.oc-rep__head{display:none}.oc-rep__row{grid-template-columns:1fr auto}.oc-rep__row input[data-k=href]{grid-column:1/-1;grid-row:2}}
 
 /*

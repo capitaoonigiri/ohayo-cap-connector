@@ -153,7 +153,7 @@ final class Schema {
 				'max'       => 24,
 				'min_items' => 2,
 				'max_items' => 8,
-				'help'      => __( 'Os adesivos que pulam na splash. Um por linha: Texto | tom. Tons: drop (roxo), new (magenta), acid (verde), default (branco), soldout (vermelho). Sem tom, vale default.', 'ohayo-cap-connector' ),
+				'help'      => __( 'Os adesivos que pulam na splash, de 2 a 8. Adicione um por vez, escolha a cor e use as setas para mudar a ordem. Cores: drop (roxo), new (magenta), acid (verde), default (branco), soldout (vermelho).', 'ohayo-cap-connector' ),
 			)
 		);
 		for ( $n = 1; $n <= 5; $n++ ) {

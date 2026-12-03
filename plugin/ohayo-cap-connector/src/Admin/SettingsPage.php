@@ -217,7 +217,7 @@ class SettingsPage {
 						printf( '<input type="datetime-local" id="%1$s" name="%2$s" value="%3$s" />', esc_attr( $dom ), esc_attr( $name ), esc_attr( (string) $value ) );
 						break;
 					case Schema::TYPE_CHIPS:
-						printf( '<textarea id="%1$s" name="%2$s" rows="8" class="large-text code">%3$s</textarea>', esc_attr( $dom ), esc_attr( $name ), esc_textarea( $this->chips_to_text( $value ) ) );
+						$this->render_chips( $id, $def, $value );
 						break;
 					case Schema::TYPE_URL:
 						printf( '<input type="url" id="%1$s" name="%2$s" value="%3$s" class="regular-text code" placeholder="https://" />', esc_attr( $dom ), esc_attr( $name ), esc_attr( (string) $value ) );
@@ -282,7 +282,7 @@ class SettingsPage {
 		?>
 		<div class="oc-rep" data-links="<?php echo esc_attr( $id ); ?>" data-max="<?php echo (int) $max; ?>" data-defaults="<?php echo esc_attr( (string) wp_json_encode( $defaults ) ); ?>">
 			<div class="oc-rep__head" aria-hidden="true"><span><?php esc_html_e( 'Texto', 'ohayo-cap-connector' ); ?></span><span><?php esc_html_e( 'Link', 'ohayo-cap-connector' ); ?></span></div>
-			<div class="oc-rep__rows" id="ohayo-<?php echo esc_attr( $id ); ?>" data-rows>
+			<div class="oc-rep__rows" id="ohayo-<?php echo esc_attr( $id ); ?>" data-rows data-empty="<?php esc_attr_e( 'Nenhum link. Clique em Adicionar link ou em Restaurar padrão.', 'ohayo-cap-connector' ); ?>">
 				<?php
 				foreach ( $rows as $n => $row ) {
 					$this->link_row( $id, (int) $def['max'], (string) $n, $row );
@@ -318,7 +318,93 @@ class SettingsPage {
 	}
 
 	/**
-	 * A photo list (DVB-726): a grid of cards, one per photo, with its caption (and, for Modo protagonista, the drawing).
+	 * A chip list (DVB-736): one row per chip with its text and its tone, arrows to reorder, a trash button, "Adicionar
+	 * chip" and "Restaurar padrão". Rows post as `ohayo[id][n][label|tone]` and share the link list's script (admin.js).
+	 *
+	 * @param array<string, mixed> $def
+	 */
+	private function render_chips( string $id, array $def, mixed $value ): void {
+		$rows = $this->chip_list( $value );
+		$max  = (int) $def['max_items'];
+		?>
+		<div class="oc-rep oc-rep--chips" data-chips="<?php echo esc_attr( $id ); ?>" data-max="<?php echo (int) $max; ?>" data-defaults="<?php echo esc_attr( (string) wp_json_encode( $this->chip_list( $def['default'] ) ) ); ?>">
+			<div class="oc-rep__head" aria-hidden="true"><span><?php esc_html_e( 'Texto', 'ohayo-cap-connector' ); ?></span><span><?php esc_html_e( 'Cor', 'ohayo-cap-connector' ); ?></span></div>
+			<div class="oc-rep__rows" id="ohayo-<?php echo esc_attr( $id ); ?>" data-rows data-empty="<?php esc_attr_e( 'Nenhum chip. Clique em Adicionar chip ou em Restaurar padrão.', 'ohayo-cap-connector' ); ?>">
+				<?php
+				foreach ( $rows as $n => $row ) {
+					$this->chip_row( $id, (int) $def['max'], (string) $n, $row );
+				}
+				?>
+			</div>
+			<template data-row-template><?php $this->chip_row( $id, (int) $def['max'], '__n__', array( 'label' => '', 'tone' => 'default' ) ); ?></template>
+			<p class="oc-rep__bar">
+				<button type="button" class="button oc-rep__add" data-rep-add><span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span> <?php esc_html_e( 'Adicionar chip', 'ohayo-cap-connector' ); ?></button>
+				<button type="button" class="button-link" data-rep-reset><span class="dashicons dashicons-undo" aria-hidden="true"></span> <?php esc_html_e( 'Restaurar padrão', 'ohayo-cap-connector' ); ?></button>
+				<?php /* translators: 1: minimum chips, 2: maximum chips. */ ?>
+				<span class="oc-rep__count description"><?php echo esc_html( sprintf( __( 'de %1$d a %2$d chips', 'ohayo-cap-connector' ), max( 1, (int) $def['min_items'] ), $max ) ); ?></span>
+			</p>
+		</div>
+		<?php
+	}
+
+	/** @param array{label: string, tone: string} $row */
+	private function chip_row( string $id, int $limit, string $n, array $row ): void {
+		$base  = 'ohayo[' . $id . '][' . $n . ']';
+		$names = array(
+			'default' => __( 'branco (default)', 'ohayo-cap-connector' ),
+			'drop'    => __( 'roxo (drop)', 'ohayo-cap-connector' ),
+			'new'     => __( 'magenta (new)', 'ohayo-cap-connector' ),
+			'acid'    => __( 'verde (acid)', 'ohayo-cap-connector' ),
+			'soldout' => __( 'vermelho (soldout)', 'ohayo-cap-connector' ),
+		);
+		?>
+		<div class="oc-rep__row" data-row>
+			<input type="text" name="<?php echo esc_attr( $base . '[label]' ); ?>" data-k="label" value="<?php echo esc_attr( $row['label'] ); ?>"<?php echo $limit ? ' maxlength="' . (int) $limit . '"' : ''; ?> placeholder="<?php esc_attr_e( 'Texto do chip', 'ohayo-cap-connector' ); ?>" aria-label="<?php esc_attr_e( 'Texto do chip', 'ohayo-cap-connector' ); ?>" />
+			<select name="<?php echo esc_attr( $base . '[tone]' ); ?>" data-k="tone" aria-label="<?php esc_attr_e( 'Cor do chip', 'ohayo-cap-connector' ); ?>">
+				<?php foreach ( Schema::TONES as $tone ) : ?>
+					<option value="<?php echo esc_attr( $tone ); ?>" <?php selected( $row['tone'], $tone ); ?>><?php echo esc_html( $names[ $tone ] ?? $tone ); ?></option>
+				<?php endforeach; ?>
+			</select>
+			<span class="oc-rep__tools">
+				<button type="button" class="button-link oc-rep__icon" data-rep-up aria-label="<?php esc_attr_e( 'Subir', 'ohayo-cap-connector' ); ?>"><span class="dashicons dashicons-arrow-up-alt2" aria-hidden="true"></span></button>
+				<button type="button" class="button-link oc-rep__icon" data-rep-down aria-label="<?php esc_attr_e( 'Descer', 'ohayo-cap-connector' ); ?>"><span class="dashicons dashicons-arrow-down-alt2" aria-hidden="true"></span></button>
+				<button type="button" class="button-link oc-rep__icon oc-rep__del" data-rep-del aria-label="<?php esc_attr_e( 'Excluir chip', 'ohayo-cap-connector' ); ?>" title="<?php esc_attr_e( 'Excluir', 'ohayo-cap-connector' ); ?>"><span class="dashicons dashicons-trash" aria-hidden="true"></span></button>
+			</span>
+		</div>
+		<?php
+	}
+
+	/**
+	 * The chips as rows: from the saved array, the rows of a rejected draft, or the old "Texto | tom" text. A tone the
+	 * plugin does not know falls back to default.
+	 *
+	 * @return array<int, array{label: string, tone: string}>
+	 */
+	private function chip_list( mixed $chips ): array {
+		$rows  = array();
+		$items = is_array( $chips ) ? $chips : (array) preg_split( '/\R/u', (string) $chips );
+		foreach ( $items as $chip ) {
+			if ( is_array( $chip ) ) {
+				$label = (string) ( $chip['label'] ?? '' );
+				$tone  = strtolower( (string) ( $chip['tone'] ?? '' ) );
+			} else {
+				$parts = array_map( 'trim', explode( '|', (string) $chip, 2 ) );
+				$label = $parts[0];
+				$tone  = strtolower( $parts[1] ?? '' );
+			}
+			if ( '' === trim( $label ) ) {
+				continue;
+			}
+			$rows[] = array(
+				'label' => $label,
+				'tone'  => in_array( $tone, Schema::TONES, true ) ? $tone : 'default',
+			);
+		}
+		return $rows;
+	}
+
+	/**
+	 * A photo list (DVB-726):a grid of cards, one per photo, with its caption (and, for Modo protagonista, the drawing).
 	 * "Adicionar fotos" picks several from the library, files dropped on the grid are uploaded to it, a card is dragged
 	 * (or moved with the arrows) to reorder and removed with the trash button. "Restaurar padrão" brings back the site's
 	 * photos. Cards post as `ohayo[id][n][image|slot|caption|element]`; admin.js renumbers them.
@@ -850,12 +936,8 @@ class SettingsPage {
 
 	/** @param array<string, mixed> $v */
 	private function chips( array $v, string $id ): void {
-		$value = $v[ $id ] ?? Schema::fields()[ $id ]['default'];
-		$lines = array_filter( array_map( 'trim', explode( "\n", $this->chips_to_text( $value ) ) ) );
-		foreach ( $lines as $line ) {
-			$parts = array_map( 'trim', explode( '|', $line, 2 ) );
-			$tone  = strtolower( $parts[1] ?? 'default' );
-			printf( '<span class="oc-chip" data-tone="%1$s">%2$s</span>', esc_attr( in_array( $tone, Schema::TONES, true ) ? $tone : 'default' ), esc_html( $parts[0] ) );
+		foreach ( $this->chip_list( $v[ $id ] ?? Schema::fields()[ $id ]['default'] ) as $chip ) {
+			printf( '<span class="oc-chip" data-tone="%1$s">%2$s</span>', esc_attr( $chip['tone'] ), esc_html( $chip['label'] ) );
 		}
 	}
 
@@ -865,17 +947,5 @@ class SettingsPage {
 			return (string) $tracks;
 		}
 		return implode( "\n", array_map( static fn ( $t ): string => is_array( $t ) ? Schema::track_line( $t ) : (string) $t, $tracks ) );
-	}
-
-	/** One chip per line, "Texto | tom". Accepts the saved array or the text of a rejected draft. */
-	private function chips_to_text( mixed $chips ): string {
-		if ( ! is_array( $chips ) ) {
-			return (string) $chips;
-		}
-		$lines = array();
-		foreach ( $chips as $chip ) {
-			$lines[] = is_array( $chip ) ? trim( ( $chip['label'] ?? '' ) . ' | ' . ( $chip['tone'] ?? 'default' ) ) : (string) $chip;
-		}
-		return implode( "\n", $lines );
 	}
 }

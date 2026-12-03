@@ -94,7 +94,7 @@ again (the landing needs a value there, and an older version saved some lists em
 |---|---|---|
 | `meta` | 12 · Busca e compartilhamento | title, description, share image |
 | `ticker` | 2 · Faixa e topo | the marquee (2–8 notices), also the strip under the splash |
-| `splash` | 1 · Splash | greeting, kicker, 2 title lines, sub, poll question + 2 answers, balloon, chips (`Texto \| tom`), 5 photos |
+| `splash` | 1 · Splash | greeting, kicker, 2 title lines, sub, poll question + 2 answers, balloon, chips (one row per chip: text + tone, added with "Adicionar chip"), 5 photos |
 | `hero` | 2 · Faixa e topo | all texts and the Cap message box |
 | `drop` | 3 · Drop | number, name, heading, text, foot note, button, product category |
 | `protagonista` | 4 · Modo protagonista | title, lead, 1–6 photos, each with a caption and its drawing (água, fogo, vento; may repeat) |
