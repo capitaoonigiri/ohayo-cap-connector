@@ -14,6 +14,7 @@ use OhayoCap\Analytics\EventsRepository;
 use OhayoCap\Analytics\LogsRepository;
 use OhayoCap\Analytics\Schema as AnalyticsSchema;
 use OhayoCap\Analytics\Service as AnalyticsService;
+use OhayoCap\Admin\LogsPage;
 use OhayoCap\Admin\PollPage;
 use OhayoCap\Admin\SettingsPage;
 use OhayoCap\Admin\SignupsPage;
@@ -83,6 +84,7 @@ final class Plugin {
 		$analytics         = new AnalyticsService( $events_repository, $logs_repository, $repository, $logger );
 		$analytics->register_hooks();
 		( new AnalyticsRoute( $analytics, $events_repository, $logs_repository ) )->register_hooks();
+		( new LogsPage( $logs_repository ) )->register_hooks();
 	}
 
 	/** Activation: every table the plugin owns, and the daily retention job. */

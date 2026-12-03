@@ -284,12 +284,21 @@ local days `Y-m-d` (default: the last 30 days), answers are `{"from","to","data"
 **Tables** `{prefix}ohayo_events` and `{prefix}ohayo_logs` (one table for the three kinds, indexed on kind/date), created with
 `dbDelta` on activation and when `ohayo_cap_analytics_db_version` is older, dropped by `uninstall.php`.
 
+**Admin screen "Ohayo > Logs"** (DVB-741, capability `manage_woocommerce`): only `kind` `error` (levels fatal, error,
+warning, info); accesses and metrics are stored but not shown. Cards with the period's occurrences, per level and distinct
+errors; filters for the period (hoje, 7, 30 or 90 dias, or from–to days in the site's time zone), level and a text search on
+message or page; a table grouped by signature (level, message, page, occurrences, days seen, first and last seen in the
+site's time zone), 20 per page, each row expanding to the latest stack, URL and user agent. "Exportar CSV"
+(`admin-post.php?action=ohayo_cap_logs_export`, nonce, follows the filters, UTF-8 BOM, cells starting with `=` `+` `-` `@`
+get a leading apostrophe) and "Limpar logs" (POST `ohayo_cap_logs_clear`, nonce + confirm; deletes error rows only, all of
+them or only those last seen before the period).
+
 **Retention:** a daily WP-Cron job (`ohayo_cap_analytics_prune`) deletes rows older than the days set in Loja e ajustes:
 events 180, errors 90, accesses 30 (the largest, kept the shortest), metrics 60.
 
 ## Checks
 
-- `make test`: smoke tests (settings, payload, REST, revalidate ping, sign-ups, CSV, poll, analytics events and logs, retention, uninstall) inside the container.
+- `make test`: smoke tests (settings, payload, REST, revalidate ping, sign-ups, CSV, poll, analytics events and logs, the Logs screen, retention, uninstall) inside the container.
 - `make test-api`: HTTP checks against the running site (CORS, cache headers, 304, read-only landing, sign-up and poll endpoints refuse without the secret; set `SIGNUP_SECRET` to also exercise accepted sign-ups).
 - The live payload of a fresh install passes the frontend's own `buildLanding()` with `source: cms` and no issue, and every
   text, tone, count, image file, alt and size equals the frontend's static fallback (the site today).

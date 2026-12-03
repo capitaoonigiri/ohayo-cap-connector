@@ -6,6 +6,7 @@
 
 use OhayoCap\Core\Cache;
 use OhayoCap\Core\Logger;
+use OhayoCap\Admin\LogsPage;
 use OhayoCap\Admin\PollPage;
 use OhayoCap\Landing\Service as LandingService;
 use OhayoCap\Poll\Repository as PollRepository;
@@ -611,6 +612,36 @@ $top_ref = $logs_repo->top( 'access', 'referrer', $range['from'], $range['to'] )
 $check( 'logs stats: top values of a column, and an unknown column gives nothing', in_array( array( 'value' => 'google.com', 'count' => 1 ), $top_ref, true ) && array() === $logs_repo->top( 'access', 'id; DROP TABLE x', $range['from'], $range['to'] ) );
 $check( 'logs stats: recent accesses newest first', 2 === count( $logs_repo->recent( 'access' ) ) );
 
+// Logs screen (DVB-741): only kind=error, grouped by signature, with filters, pagination, samples, CSV and clear.
+$old       = static fn ( int $days ): string => gmdate( 'Y-m-d H:i:s', $now - $days * DAY_IN_SECONDS );
+$logs_page = new LogsPage( $logs_repo );
+$logs_page->register_hooks();
+$check( 'logs page: the export and clear actions are registered on admin-post', false !== has_action( 'admin_post_' . LogsPage::ACTION_EXPORT ) && false !== has_action( 'admin_post_' . LogsPage::ACTION_CLEAR ) );
+$check( 'logs page: totals per level and distinct errors (accesses and metrics are left out)', array( 'total' => 3, 'distinct' => 2, 'levels' => array( 'fatal' => 0, 'error' => 2, 'warning' => 1, 'info' => 0 ) ) === $logs_repo->error_totals( $range['from'], $range['to'] ) );
+$check( 'logs page: level filter and count for pagination', 2 === $logs_repo->count_errors( $range['from'], $range['to'] ) && 1 === $logs_repo->count_errors( $range['from'], $range['to'], array( 'level' => 'warning' ) ) && 'slow image' === $logs_repo->errors( $range['from'], $range['to'], 20, 0, array( 'level' => 'warning' ) )[0]['message'] );
+$check( 'logs page: an unknown level is ignored', 2 === $logs_repo->count_errors( $range['from'], $range['to'], array( 'level' => "x' OR 1=1" ) ) );
+$check( 'logs page: search matches the message or the path, and LIKE wildcards are literal', 1 === $logs_repo->count_errors( $range['from'], $range['to'], array( 'search' => 'slow' ) ) && 1 === $logs_repo->count_errors( $range['from'], $range['to'], array( 'search' => '/drop' ) ) && 0 === $logs_repo->count_errors( $range['from'], $range['to'], array( 'search' => '%' ) ) );
+$page_one = $logs_repo->errors( $range['from'], $range['to'], 1, 0 );
+$page_two = $logs_repo->errors( $range['from'], $range['to'], 1, 1 );
+$check( 'logs page: limit and offset page through the signatures', 1 === count( $page_one ) && 1 === count( $page_two ) && $page_one[0]['signature'] !== $page_two[0]['signature'] );
+$wpdb->insert( $logs_table, array( 'kind' => 'error', 'level' => 'error', 'signature' => $err['signature'], 'dedupe_key' => sha1( 'smoke-yesterday' ), 'message' => $err['message'], 'path' => '/drop', 'stack' => 'old stack', 'url' => 'https://ohayo.test/old', 'ua' => 'Old/1.0', 'first_seen' => $old( 1 ), 'created_at' => $old( 1 ) ) );
+$older_id = (int) $wpdb->insert_id;
+$samples  = $logs_repo->latest_samples( array( $err['signature'], 'nope' ), $range['from'], $range['to'] );
+$grouped  = array_column( $logs_repo->errors( $range['from'], $range['to'] ), null, 'signature' );
+$check( 'logs page: the sample is the most recent occurrence, and a signature seen on two days counts both', 1 === count( $samples ) && str_starts_with( $samples[ $err['signature'] ]['stack'], 'at a (app.js:1:2)' ) && 'Mozilla/5.0' === $samples[ $err['signature'] ]['ua'] && 2 === $grouped[ $err['signature'] ]['days'] && 3 === $grouped[ $err['signature'] ]['count'] && $old( 1 ) === $grouped[ $err['signature'] ]['first_seen'] );
+$wpdb->delete( $logs_table, array( 'id' => $older_id ) );
+$wpdb->insert( $logs_table, array( 'kind' => 'error', 'level' => 'info', 'signature' => sha1( 'smoke-formula' ), 'dedupe_key' => sha1( 'smoke-formula' ), 'message' => '=HYPERLINK("http://evil")', 'path' => '/', 'ua' => '@SUM(A1)', 'first_seen' => gmdate( 'Y-m-d H:i:s', $now ), 'created_at' => gmdate( 'Y-m-d H:i:s', $now ) ) );
+$formula_id = (int) $wpdb->insert_id;
+$logs_csv   = LogsPage::csv( $logs_page->export_rows( $logs_page->filters( array() ) ) );
+$check( 'logs csv: UTF-8 BOM and the header', str_starts_with( $logs_csv, "\xEF\xBB\xBFnivel,mensagem,pagina,ocorrencias,dias,primeira_vez,ultima_vez,url,user_agent,stack,assinatura\n" ) );
+$check( 'logs csv: one record per signature with its latest stack, formulas neutralised', 3 === substr_count( $logs_csv, "\n" . 'error,' ) + substr_count( $logs_csv, "\n" . 'warning,' ) + substr_count( $logs_csv, "\n" . 'info,' ) && str_contains( $logs_csv, "\"'=HYPERLINK" ) && str_contains( $logs_csv, "'@SUM(A1)" ) && str_contains( $logs_csv, 'at a (app.js:1:2)' ) );
+$check( 'logs csv: follows the level filter', ! str_contains( LogsPage::csv( $logs_page->export_rows( $logs_page->filters( array( 'level' => 'warning' ) ) ) ), 'TypeError' ) );
+$wpdb->delete( $logs_table, array( 'id' => $formula_id ) );
+$today_filter  = $logs_page->filters( array( 'period' => 'today', 'level' => 'nope' ) );
+$custom_filter = $logs_page->filters( array( 'from' => '2026-11-01', 'to' => '2026-11-07', 's' => ' slow ' ) );
+$check( 'logs page filters: today is one local day, an unknown level is dropped, the default is 30 days', wp_date( 'Y-m-d' ) === $today_filter['range']['from_day'] && wp_date( 'Y-m-d' ) === $today_filter['range']['to_day'] && '' === $today_filter['level'] && '30' === $logs_page->filters( array() )['period'] && 86400 * 30 === strtotime( $logs_page->filters( array() )['range']['to'] ) - strtotime( $logs_page->filters( array() )['range']['from'] ) );
+$check( 'logs page filters: dates alone make a custom period, search is trimmed', 'custom' === $custom_filter['period'] && '2026-11-01' === $custom_filter['range']['from_day'] && '2026-11-07' === $custom_filter['range']['to_day'] && 'slow' === $custom_filter['search'] );
+
 // Read endpoints as an admin.
 $admin_id = (int) ( get_users( array( 'role' => 'administrator', 'number' => 1, 'fields' => 'ID' ) )[0] ?? 0 );
 $previous = get_current_user_id();
@@ -625,6 +656,30 @@ $check( 'stats rest: the funnel is served to an admin', 200 === $r->get_status()
 $r = $get( '/ohayo/v1/stats/logs', array( 'report' => 'summary' ) );
 $check( 'stats rest: the logs summary is served to an admin', 200 === $r->get_status() && 3 === $r->get_data()['data']['error'] );
 $check( 'stats rest: an unknown report or kind is 400', 400 === $get( '/ohayo/v1/stats/events', array( 'report' => 'x' ) )->get_status() && 400 === $get( '/ohayo/v1/stats/logs', array( 'kind' => 'x' ) )->get_status() );
+
+// The Logs screen as an admin: cards, table, the expanded sample and the empty state.
+$_GET = array( 'page' => LogsPage::SLUG );
+ob_start();
+$logs_page->render();
+$logs_html = (string) ob_get_clean();
+$check( 'logs page render: totals, a row per signature with its stack, export link with a nonce', str_contains( $logs_html, 'data-logs="total">3<' ) && str_contains( $logs_html, 'data-logs="distinct">2<' ) && 2 === substr_count( $logs_html, '<tr data-signature=' ) && str_contains( $logs_html, '<details>' ) && str_contains( $logs_html, 'at a (app.js:1:2)' ) && str_contains( $logs_html, LogsPage::ACTION_EXPORT ) && str_contains( $logs_html, '_wpnonce' ) && str_contains( $logs_html, LogsPage::ACTION_CLEAR ) );
+$_GET = array( 'page' => LogsPage::SLUG, 'level' => 'fatal' );
+ob_start();
+$logs_page->render();
+$logs_html = (string) ob_get_clean();
+$check( 'logs page render: a filter with no match keeps the totals and says so', 0 === substr_count( $logs_html, '<tr data-signature=' ) && str_contains( $logs_html, 'Nenhum log encontrado com esses filtros.' ) );
+$_GET = array( 'page' => LogsPage::SLUG, 'from' => '2020-01-01', 'to' => '2020-01-02' );
+ob_start();
+$logs_page->render();
+$logs_html = (string) ob_get_clean();
+$check( 'logs page render: an empty period shows the empty state', str_contains( $logs_html, 'data-logs="empty"' ) && str_contains( $logs_html, 'automaticamente' ) );
+$_GET = array();
+
+// "Limpar logs": only error rows; optionally only those before the period.
+$wpdb->insert( $logs_table, array( 'kind' => 'error', 'level' => 'error', 'signature' => sha1( 'smoke-old' ), 'dedupe_key' => sha1( 'smoke-old' ), 'message' => 'old error', 'first_seen' => $old( 10 ), 'created_at' => $old( 10 ) ) );
+$accesses_before = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$logs_table} WHERE kind <> 'error'" ); // phpcs:ignore
+$check( 'logs clear: "older than the period" deletes only the old error', 1 === $logs_repo->clear_errors( $old( 5 ) ) && 2 === (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$logs_table} WHERE kind = 'error'" ) ); // phpcs:ignore
+$check( 'logs clear: "all" deletes every error and keeps accesses and metrics', 2 === $logs_repo->clear_errors() && 0 === (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$logs_table} WHERE kind = 'error'" ) && $accesses_before === (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$logs_table} WHERE kind <> 'error'" ) ); // phpcs:ignore
 wp_set_current_user( $previous );
 
 // Rate limit: the per-minute budget is shared by all callers of one endpoint.
