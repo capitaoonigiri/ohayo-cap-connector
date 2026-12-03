@@ -201,13 +201,10 @@ class Service {
 
 			case Schema::TYPE_CHIPS:
 				$items = array();
-				foreach ( $this->lines( $this->as_text( $raw ) ) as $line ) {
-					$parts = array_map( 'trim', explode( '|', $line, 2 ) );
-					$text  = sanitize_text_field( $parts[0] );
-					$tone  = strtolower( '' !== ( $parts[1] ?? '' ) ? $parts[1] : 'default' );
+				foreach ( $this->chip_rows( $raw ) as list( $text, $tone, $line ) ) {
 					if ( '' === $text || ! in_array( $tone, Schema::TONES, true ) ) {
-						/* translators: 1: the rejected line, 2: the accepted tones. */
-						return sprintf( __( 'Chip inválido: "%1$s". Use: Texto | tom, com o tom sendo um destes: %2$s.', 'ohayo-cap-connector' ), $line, implode( ', ', Schema::TONES ) );
+						/* translators: 1: the rejected chip, 2: the accepted tones. */
+						return sprintf( __( 'Chip inválido: "%1$s". Escreva o texto e escolha um destes tons: %2$s.', 'ohayo-cap-connector' ), $line, implode( ', ', Schema::TONES ) );
 					}
 					if ( $max && mb_strlen( $text ) > $max ) {
 						/* translators: 1: field label, 2: character limit. */
@@ -218,7 +215,13 @@ class Service {
 						'tone'  => $tone,
 					);
 				}
-				return $this->check_items( $items, $def, $label, false ) ?? array( $items );
+				$min = (int) ( $def['min_items'] ?? 0 );
+				$top = (int) ( $def['max_items'] ?? 0 );
+				if ( count( $items ) < max( 1, $min ) || ( $top && count( $items ) > $top ) ) {
+					/* translators: 1: field label, 2: minimum chips, 3: maximum chips. */
+					return sprintf( __( '%1$s: use de %2$d a %3$d chips.', 'ohayo-cap-connector' ), $label, max( 1, $min ), $top );
+				}
+				return array( $items );
 
 			case Schema::TYPE_DATETIME:
 				$value = trim( (string) $raw );
@@ -354,6 +357,33 @@ class Service {
 		foreach ( $this->lines( $this->as_text( $raw ) ) as $line ) {
 			$parts  = array_map( 'trim', explode( '|', $line ) );
 			$rows[] = array( sanitize_text_field( $parts[0] ), $parts[1] ?? '', isset( $parts[2] ) && 'loja' === strtolower( $parts[2] ) );
+		}
+		return $rows;
+	}
+
+	/**
+	 * Chips as [text, tone, shown], from the form's rows (`[n][label|tone]`, DVB-736), the stored array (same shape) or
+	 * the old text form, one "Texto | tom" per line. Rows left blank (added and never filled) are skipped.
+	 *
+	 * @return array<int, array{0: string, 1: string, 2: string}>
+	 */
+	private function chip_rows( mixed $raw ): array {
+		$rows = array();
+		if ( is_array( $raw ) && ( array() === $raw || is_array( reset( $raw ) ) ) ) {
+			foreach ( $raw as $row ) {
+				$text = trim( sanitize_text_field( (string) ( is_array( $row ) ? ( $row['label'] ?? '' ) : '' ) ) );
+				$tone = strtolower( trim( (string) ( is_array( $row ) ? ( $row['tone'] ?? '' ) : '' ) ) );
+				if ( '' === $text ) {
+					continue;
+				}
+				$tone   = '' !== $tone ? $tone : 'default';
+				$rows[] = array( $text, $tone, $text . ' | ' . $tone );
+			}
+			return $rows;
+		}
+		foreach ( $this->lines( $this->as_text( $raw ) ) as $line ) {
+			$parts  = array_map( 'trim', explode( '|', $line, 2 ) );
+			$rows[] = array( sanitize_text_field( $parts[0] ), strtolower( '' !== ( $parts[1] ?? '' ) ? $parts[1] : 'default' ), $line );
 		}
 		return $rows;
 	}
